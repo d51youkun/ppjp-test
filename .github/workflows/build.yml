@@ -1,0 +1,59 @@
+name: build
+on:
+  push:
+    branches: [erosion-ja]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Build IPA
+        run: |
+          chmod +x ipabuild.sh
+          ./ipabuild.sh
+          ls -lh Erosion_*.ipa
+      - name: Verify IPA
+        run: |
+          IPA=$(ls Erosion_*.ipa | head -1)
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          rm -rf /tmp/ipa-check && mkdir -p /tmp/ipa-check
+          unzip -q "$IPA" -d /tmp/ipa-check
+          APP=$(ls -d /tmp/ipa-check/Payload/*.app)
+          echo "APP=$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"
+          ls "$APP" | grep -E '^(ja|en|zh-Hans)\.lproj$' || true
+          test -f "$APP/ja.lproj/Localizable.strings"
+          test -f "$APP/JaStrings.json"
+          codesign -d --entitlements :- "$APP" 2>/dev/null | head -20 || true
+          shasum -a 256 "$IPA"
+          ls -l "$IPA"
+      - name: Upload to kuku.lu
+        run: |
+          python3 tools/kukulu_upload.py "$IPA" | tee upload.log
+          grep DOWNLOAD_URL upload.log
+      - name: Summary
+        run: |
+          echo "## Erosion JA" >> "$GITHUB_STEP_SUMMARY"
+          grep DOWNLOAD_URL upload.log >> "$GITHUB_STEP_SUMMARY" || true
+          ls -lh "$IPA" >> "$GITHUB_STEP_SUMMARY"
+          shasum -a 256 "$IPA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record result
+        if: success()
+        run: |
+          { grep DOWNLOAD_URL upload.log; ls -l "$IPA"; shasum -a 256 "$IPA"; date -u +%FT%TZ; } > BUILD_RESULT.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add BUILD_RESULT.txt
+          git commit -m "build result" || true
+          git push origin HEAD:erosion-ja || true
