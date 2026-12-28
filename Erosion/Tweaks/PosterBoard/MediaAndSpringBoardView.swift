@@ -727,7 +727,7 @@ struct MediaAndSpringBoardView: View {
             Haptic.shared.notify(.success)
             Alertinator.shared.alert(
                 title: Bi("铃声已写入系统铃声库！", "Ringtone Installed!"),
-                body: Bi("已将「\(title)」(\(fileName)) 注册至原生铃声列表。\n\n前往「设置 → 声效与触感 → 电话铃声」即可选用；若列表未立即显示，可点击立即注销刷新。", "\"\(title)\" (\(fileName)) has been written to Ringtones.plist.\n\nOpen Settings → Sounds & Haptics → Ringtone to select it, or respring if it does not appear immediately.", "「\(title)」(\(fileName)) を純正着信音一覧に登録しました。\\n\\n「設定 → サウンドと触覚 → 着信音」で選択できます。一覧にすぐ表示されない場合は、今すぐRespringして更新してください。"),
+                body: Bi("已将「\(title)」(\(fileName)) 注册至原生铃声列表。\n\n前往「设置 → 声效与触感 → 电话铃声」即可选用；若列表未立即显示，可点击立即注销刷新。", "\"\(title)\" (\(fileName)) has been written to Ringtones.plist.\n\nOpen Settings → Sounds & Haptics → Ringtone to select it, or respring if it does not appear immediately.", "「\(title)」(\(fileName)) を純正着信音一覧に登録しました。\n\n「設定 → サウンドと触覚 → 着信音」で選択できます。一覧にすぐ表示されない場合は、今すぐRespringして更新してください。"),
                 actionLabel: Bi("立即注销刷新", "Respring Now"),
                 action: { mgr.shouldRespring = true }
             )

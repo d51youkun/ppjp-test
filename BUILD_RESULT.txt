@@ -1,4 +1,0 @@
-DOWNLOAD_URL: https://d.kuku.lu/em88bh2xj
--rw-r--r--  1 runner  staff  7948000 Dec 28 02:07 Erosion_v1.0.19_JA.ipa
-f561f46c879d3f6da5bebdb19247e2b16919b8c0e890959af5088b24a7e265df  Erosion_v1.0.19_JA.ipa
-2026-12-28T02:07:21Z

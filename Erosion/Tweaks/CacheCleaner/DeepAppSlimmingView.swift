@@ -207,7 +207,7 @@ struct DeepAppSlimmingSectionView: View {
         let bytes = selectedBytes
         Alertinator.shared.alert(
             title: Bi("确认清理所选深水区缓存？", "Clean Selected Deep Caches?"),
-            body: Bi("将清理 \(targets.count) 项专项缓存（预计释放 \(AppContainerDirectoryHelper.formatBytes(bytes))）。\n\n所有 .sqlite / .db / WCDB 聊天数据库、账号登录态与本地未发布草稿均受白名单强制保护不会触碰。建议清理前先在后台上滑关闭对应应用。", "Will clean \(targets.count) deep cache target(s) (est. \(AppContainerDirectoryHelper.formatBytes(bytes))).\n\nAll SQLite/WCDB chat databases, auth sessions, and local drafts are strictly skipped. Swipe up to close the target apps before cleaning.", "\(targets.count) 件の専用キャッシュをクリーンアップします（約 \(AppContainerDirectoryHelper.formatBytes(bytes)) を解放予定）。\\n\\nすべての .sqlite / .db / WCDBチャットデータベース、アカウントのログイン状態、ローカルの未投稿下書きはホワイトリストで強制的に保護され、触れません。クリーンアップ前に、バックグラウンドで対象アプリを上にスワイプして終了することをおすすめします。"),
+            body: Bi("将清理 \(targets.count) 项专项缓存（预计释放 \(AppContainerDirectoryHelper.formatBytes(bytes))）。\n\n所有 .sqlite / .db / WCDB 聊天数据库、账号登录态与本地未发布草稿均受白名单强制保护不会触碰。建议清理前先在后台上滑关闭对应应用。", "Will clean \(targets.count) deep cache target(s) (est. \(AppContainerDirectoryHelper.formatBytes(bytes))).\n\nAll SQLite/WCDB chat databases, auth sessions, and local drafts are strictly skipped. Swipe up to close the target apps before cleaning.", "\(targets.count) 件の専用キャッシュをクリーンアップします（約 \(AppContainerDirectoryHelper.formatBytes(bytes)) を解放予定）。\n\nすべての .sqlite / .db / WCDBチャットデータベース、アカウントのログイン状態、ローカルの未投稿下書きはホワイトリストで強制的に保護され、触れません。クリーンアップ前に、バックグラウンドで対象アプリを上にスワイプして終了することをおすすめします。"),
             actionLabel: Bi("确认安全清理", "Clean Safely"),
             action: {
                 executeDeepClean(targets)
