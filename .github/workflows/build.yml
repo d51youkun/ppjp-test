@@ -19,7 +19,8 @@ jobs:
       - name: Build IPA
         run: |
           chmod +x ipabuild.sh
-          ./ipabuild.sh
+          set -o pipefail
+          ./ipabuild.sh 2>&1 | tee build.log
           ls -lh Erosion_*.ipa
       - name: Verify IPA
         run: |
@@ -73,6 +74,16 @@ jobs:
           cat release.log >> "$GITHUB_STEP_SUMMARY" || true
           ls -lh "$IPA" >> "$GITHUB_STEP_SUMMARY"
           shasum -a 256 "$IPA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record build error
+        if: failure()
+        run: |
+          grep -E "error:|warning: .*error" build.log | head -n 100 > BUILD_ERROR.txt || tail -n 100 build.log > BUILD_ERROR.txt
+          cat BUILD_ERROR.txt >> "$GITHUB_STEP_SUMMARY" || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add BUILD_ERROR.txt
+          git commit -m "build error" || true
+          git push origin HEAD:erosion-ja || true
       - name: Record result
         if: success()
         run: |
