@@ -6,7 +6,7 @@
 import SwiftUI
 
 enum GestaltPlusDestination: String, CaseIterable, Identifiable {
-    case gestalt, catalog, statusBar, posterBoard, wallpaperCatalog, keypad
+    case gestalt, catalog, statusBar, posterBoard, lockQuickActions, wallpaperCatalog, keypad
     case ringtones, liquidGlass, appBackup, cacheCleaner, adBlocker
     case containerTemplate, config, operations, worseQuery, files
     case aiDiag, power, crash, appGroup, voiceMemos, tools, credits, log, launchAudio
@@ -19,6 +19,7 @@ enum GestaltPlusDestination: String, CaseIterable, Identifiable {
         case .catalog: return "Misaka26／Nugget 機能カタログ"
         case .statusBar: return "ステータスバー編集"
         case .posterBoard: return "ロック画面壁紙（.tendies）"
+        case .lockQuickActions: return "ロック画面の両端ボタン"
         case .wallpaperCatalog: return "オンライン壁紙カタログ"
         case .keypad: return "ダイヤラー美化"
         case .ringtones: return "着信音とホーム画面レイアウト"
@@ -49,6 +50,7 @@ enum GestaltPlusDestination: String, CaseIterable, Identifiable {
         case .catalog: return "地域15か国・機種偽装・CarPlay等（危険項目は解錠制）"
         case .statusBar: return "キャリア名・時刻・電波表示などの上書き"
         case .posterBoard: return "PosterBoard 壁紙の適用とリセット"
+        case .lockQuickActions: return "iPhone風に下部両端へ懐中電灯／カメラ等（iPad表示は未確認）"
         case .wallpaperCatalog: return "Terrain系カタログから .tendies を取得"
         case .keypad: return "電話キーパッドのテーマ（iPadでは実効なし）"
         case .ringtones: return "純正着信音への直接書き込みと配置スナップショット"
@@ -79,6 +81,7 @@ enum GestaltPlusDestination: String, CaseIterable, Identifiable {
         case .catalog: return "square.grid.2x2"
         case .statusBar: return "antenna.radiowaves.left.and.right"
         case .posterBoard: return "photo.on.rectangle.angled"
+        case .lockQuickActions: return "rectangle.bottomthird.inset.filled"
         case .wallpaperCatalog: return "icloud.and.arrow.down"
         case .keypad: return "circle.grid.3x3"
         case .ringtones: return "bell.badge"
@@ -107,7 +110,7 @@ enum GestaltPlusDestination: String, CaseIterable, Identifiable {
         switch self {
         case .gestalt, .catalog, .statusBar, .config, .containerTemplate, .operations, .worseQuery:
             return "システム"
-        case .posterBoard, .wallpaperCatalog, .keypad, .ringtones, .liquidGlass, .launchAudio:
+        case .posterBoard, .lockQuickActions, .wallpaperCatalog, .keypad, .ringtones, .liquidGlass, .launchAudio:
             return "外観"
         case .appBackup, .cacheCleaner, .adBlocker, .files, .tools:
             return "ファイルと容量"
@@ -122,6 +125,7 @@ enum GestaltPlusDestination: String, CaseIterable, Identifiable {
         case .catalog: FeatureCatalogView()
         case .statusBar: StatusBarEditorView()
         case .posterBoard: PosterBoardView()
+        case .lockQuickActions: LockScreenQuickActionsView()
         case .wallpaperCatalog: WallpaperCatalogView()
         case .keypad: KeypadView()
         case .ringtones: MediaAndSpringBoardView()
