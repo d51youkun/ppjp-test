@@ -243,6 +243,10 @@ enum MGKey {
     
     // ipados
     static let stageMgr = "qeaj75wk3HF4DwQ8qbIi7g" // DeviceSupportsEnhancedMultitasking
+
+    // Misaka26 / Nugget catalog additions (1.1.0, specification reference only)
+    static let ipadApps = "9MZ5AdH43csAUajl/dU+IQ" // iPad app support, value [1, 2]
+    static let parallaxCapability = "UIParallaxCapability" // plain key, 0 disables parallax
     
     // lookup
     static let deviceClass = "+3Uf0Pm5F8Xy7Onyvko0vA" // DeviceClass

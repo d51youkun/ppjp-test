@@ -1,10 +1,123 @@
 # Erosion JA
 
-Erosion-CN (Kianuni/Erosion-CN, GPL-3.0) の日本語ローカライズ版フォークです。
+Erosion-CN（Kianuni/Erosion-CN、GPL-3.0）の日本語ローカライズ版フォークです。
 
 - UI 全体を日本語化（既定言語: 日本語、設定で簡体字中国語 / English / システム追随へ切替可）
 - 署名経路の互換性改善: 企業証明書（KSign / ESign 等）で App Group が剥がれた場合の
-  hotd0g フォールバック、無料 Apple ID 署名（group.<bundleID>.<TeamID> 形式）への追随
+  hotd0g フォールバック、無料 Apple ID 署名（group.&lt;bundleID&gt;.&lt;TeamID&gt; 形式）への追随
+- 1.1.0 で Misaka26 / Nugget の機能カタログを追加（下表）
 
 上流: https://github.com/Kianuni/Erosion-CN
 ライセンス: GPL-3.0（LICENSE 参照）
+
+対象端末は iPad Pro 11インチ（M5）512GB、iPad17,1、日本版 A3357、
+RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
+このビルドが worse_query / hotd0g 系の最終対応のため、OS 更新は前提にしません。
+
+## ライセンスと実装方針
+
+- Misaka26（straight-tamago/misaka26）はソース非公開でライセンスがありません。
+  コード・バイナリ・文字列・UI 資産はコピーせず、機能名と公開されている
+  MobileGestalt キーという事実だけを仕様参照して自前実装しています。
+- Nugget（leminlimez/Nugget）は AGPL-3.0 です。配送経路の
+  partial restore / sparserestore / BookRestore は iOS 27 で
+  データ損失警告があるため一切使いません。キー・パス・構造体レイアウトという
+  事実だけを仕様参照して自前実装し、同梱素材（eligibility plist、
+  PosterBoard テンプレート、sqlite）は持ち込んでいません。
+- 書き込みは端末内 worse_query / hotd0g 経路で届く範囲だけです。
+  届かない項目は UI に「利用不可」と理由を表示し、できるふりはしません。
+
+## 安全装置
+
+- 純正 OriginalGestalt バックアップは上書き・汚染しません
+  （初回採取のみ、二重保管、SHA-256 検証つき）。
+- ワンタップ復元と「クリアしてキャッシュを再構築」→冷再起動
+  （電源オフ→オン）の導線を維持しています。
+- 変更前バックアップ、差分表示、失敗時の自動ロールバックを付けています。
+- 危険な組み合わせをガードしています: SiriHub 有効化（iPad で Siri が固まる）、
+  Audio Intelligence 強開（純正 OFF）、Personal Translator 誤 OFF（純正 ON）、
+  Internal Settings と Apple Intelligence の競合、日本版での地域・規制モデル
+  偽装（Siri AI が旧 Apple Intelligence 表示に落ちる実例あり）、
+  機種偽装時の Face ID / Wi-Fi 破損警告。
+- iPhone 専用プリセットは iPad では非表示か警告付きです。
+- 署名は KSign＋khoindvn 企業証明書（「証明書 Bundle ID を使う」推奨）、
+  最悪 AppNextStore。App Group が剥がれる署名でも落ちず、理由を表示します。
+- 秘密情報（パスワード、API キー、トークン、証明書）は入れていません。
+
+## 機能対応表
+
+分類: 1 = MobileGestalt（CacheExtra / CacheData）で実装、
+2 = コンテナ系ファイルアクセスで実装、
+3 = iPadOS 27.3 Beta 1 では不可能（UI に「利用不可」と理由を表示）。
+実機確認欄が「要」のものは、実機で確認するまで「対応済み」とは書きません。
+
+### Misaka26
+
+| 機能名 | 分類 | 実装方法 | 実機確認 |
+|---|---|---|---|
+| TrollPad（マルチタスク） | 3 | iPhone 専用。iPad では idiom 偽装で Face ID / Wi-Fi 破損の危険があるため無効化表示。既に ON の場合だけ OFF 可 | 不要 |
+| PWM 有効化 | 1 | CacheExtra `6IejgN+1Fmu5/QrZFOIeNw`＋CacheData スロット二重書き | 要 |
+| SRD モード | 1 | CacheExtra `XYlJKKkj2hztRP1NWWnhlw`。界面フラグのみで本物の SRD 権限は得られない旨を警告 | 要 |
+| M/Pro チップ向けゲームの App Store インストール許可 | 3 | キーが公開されていない。M5 は元々対象側のため不要と表示 | 不要 |
+| Dynamic Island | 1 | CacheExtra `YlEtTtHlNesRBMal1CqRaA` のみ。iPad では画面サブタイプ偽装を行わず警告付き | 要 |
+| 充電上限 | 1 | CacheExtra `37NVydb//GP/GrhuTN+exg` | 要 |
+| 起動音 | 1 | CacheExtra `QHxt+hGLaBPbQJbXiUJX3w` | 要 |
+| Stage Manager | 1 | CacheExtra `qeaj75wk3HF4DwQ8qbIi7g`。M5 は純正対応、OFF 方向は実験的 | 要 |
+| シャッター音無効化 | 1 | 地域偽装を使わない実験スロット方式。日本版の地域・規制モデルは変更しない | 要 |
+| 常時表示（AoD） | 1 | CacheExtra `2OOJf1VhaM7NxfRok3HbWQ`＋`j8/Omm6s1lsmTDFsXjsBfA`。焼き付き・電池警告付き | 要 |
+| AoD Vibrancy | 1 | CacheExtra `ykpu7qyhqFweVMKtxNylWA`。AoD 有効時のみ | 要 |
+| Apple Pencil 設定 | 1 | CacheExtra `yhHcB0iH0d1XzPO/CFd3ow`。M5 は純正表示済み | 要 |
+| アクションボタン設定 | 1 | CacheExtra `cT44WE1EohiwRzhsZ8xEsw`。iPhone 専用ハードのため表示のみと警告 | 要 |
+| 内部ストレージ表示 | 1 | CacheExtra `LBJfwOEzExRxzlAnSuI7eg`（InternalBuild）。Apple Intelligence 競合ガード付き | 要 |
+| Clock UI | 3 | Feature Flags 経路で認可範囲外 | 不要 |
+| 衝突 SOS | 1 | CacheExtra `HCzWusHQwZDea6nNhaKndw`。iPad では表示のみの可能性を明示 | 要 |
+| タップでスリープ解除 | 1 | CacheExtra `yZf3GTRMGTuwSV/lD7Cagw`。iPad は純正対応 | 要 |
+| Apple Intelligence | 1 | CacheExtra 3 キー。SiriHub / Audio Intelligence / Personal Translator / Internal 競合ガード付き | 要 |
+| 横向き Face ID | 3 | キーが公開されていない。iPad は純正対応 | 不要 |
+| 旧写真 UI | 3 | iOS 18 ベータ期の Feature Flags 機能で 27.3 では使えない | 不要 |
+| iPad アプリ対応 | 1 | CacheExtra `9MZ5AdH43csAUajl/dU+IQ` = [1, 2]。iPad では実質無関係 | 要 |
+| 開発者モード＆Metal HUD | 1/2 | 内部インストールフラグ（ガード付き）＋全体設定 `MetalForceHudEnabled`。開発者モード自体は純正設定で有効化可と案内 | 要 |
+| Camera Control | 1 | CacheExtra `CwvKxM2cEogD3p+HYgaW0Q`＋`oOV1jhJbdV3AddkcCg0AEA`。iPhone 専用ハードのため表示のみと警告 | 要 |
+| 睡眠時無呼吸 | 1 | CacheData スロット `e0HV2blYUDBk/MsMEQACNA`。Watch / iPhone 前提 | 要 |
+| Find My Friend（KH/A） | 3 | キーが公開されておらず韓国版地域偽装とみられるため、日本版ガードで実装しない | 不要 |
+| 通話録音の挨拶無効化 | 3 | Misaka26 自体が未実装。iPad は通話録音の対象外 | 不要 |
+| カスタムパス編集 | 2 | 到達可能なコンテナ範囲内の任意ファイル置換画面。範囲外の任意パスは利用不可と明示 | 要 |
+
+### Nugget
+
+| 機能名 | 分類 | 実装方法 | 実機確認 |
+|---|---|---|---|
+| PosterBoard（アニメーション壁紙・記述子） | 2 | 既存の PosterBoard 画面（.tendies 適用、記述子管理、リセット）。動画からの新規生成は行わない | 要 |
+| ステータスバー編集 | 2 | `statusBarOverrides` 構造体を自前定義して編集。キャリア名・時刻・日付・電池詳細・数値・アイコン表示。バックアップ・差分・ロールバック付き | 要 |
+| SpringBoard オプション | 2/3 | 到達可能な全体設定で代替できる項目は実装。Managed Preferences 専用分は利用不可と理由表示 | 要 |
+| 内部オプション | 2/3 | Metal HUD・診断系など到達可能な項目は実装。Managed Preferences 専用分は利用不可と理由表示。強制 RTL 等の危険項目は提供しない | 要 |
+| Liquid Glass 無効化 | 2/3 | 全体設定の細部トグル＋低電力描画で代替。Feature Flags 分は利用不可と理由表示 | 要 |
+| デーモン無効化 | 3 | `/var/db/com.apple.xpc.launchd/disabled.plist`（root 所有）が必要で認可範囲外。ScreenTime 設定ファイル消去だけ分類2で実装 | 不要 |
+| Dynamic Island | 1 | Misaka26 欄と同じ | 要 |
+| iPhone で iPadOS 有効化 | 3 | iPhone 専用で CacheData 直接書換を伴う。iPad では不要かつ危険なため実装しない | 不要 |
+| iPhone X ジェスチャ | 3 | iPhone SE 専用（サブタイプ 2436）。iPad では偽装しない | 不要 |
+| 機種名変更 | 1 | ArtworkTraits＋機種名キー。空欄では書き込まない | 要 |
+| 起動音 | 1 | Misaka26 欄と同じ | 要 |
+| 充電上限 | 1 | Misaka26 欄と同じ | 要 |
+| タップでスリープ解除 | 1 | Misaka26 欄と同じ | 要 |
+| 衝突 SOS | 1 | Misaka26 欄と同じ | 要 |
+| Stage Manager | 1 | Misaka26 欄と同じ | 要 |
+| 壁紙パララックス無効化 | 1 | CacheExtra `UIParallaxCapability` = 0 | 要 |
+| 地域制限解除 | 1（日本版はガード） | 既存の地域解除。日本版 J/A では Siri AI 劣化実例のため有効化を止め、候補でも純正値へ固定 | 要 |
+| Apple Pencil / アクションボタン / カメラボタン設定表示 | 1 | Misaka26 欄と同じ。iPhone 専用分は警告付き | 要 |
+| 内部ストレージ | 1 | Misaka26 欄と同じ | 要 |
+| AOD | 1 | Misaka26 欄と同じ | 要 |
+| EU Enabler | 3 | `/var/db/os_eligibility` と MobileAsset 配下が必要で認可範囲外。日本版では地域偽装ガードにも抵触 | 不要 |
+| Feature Flags | 3 | `/var/preferences/FeatureFlags` が必要で認可範囲外 | 不要 |
+| AI Enabler | 1/3 | Gestalt フラグ部分は分類1。eligibility 部分は `/var/db/eligibilityd` が必要で利用不可。M5 は純正対応 | 要 |
+| 機種偽装 | 1 | ProductType ピッカー。危険項目解錠時のみ、Face ID / Wi-Fi 破損警告付き。M5 より新しい偽装先は無い | 要 |
+| テンプレート（カスタム操作・ファイル編集） | 2 | プリセット適用＋JSON テンプレート取り込み（対象は到達可能な plist のみ、値型検証、差分プレビュー、バックアップ、ロールバック）。partial restore 形式は受け付けない | 要 |
+
+## ビルド
+
+GitHub Actions（xcode-27）で未署名 IPA をビルドし、Release に添付します。
+artifact に大きな IPA は保存しません。バージョンはセマンティックバージョニングで、
+IPA 内部バージョンと表示を一致させます（1.1.0 / build 47）。
+
+日本語文字列は、既存画面の xcstrings / JaStrings 欠落 0 件を検証し、
+新規画面は日本語リテラルで書いて表示に英語・中国語が残らない形にしています。

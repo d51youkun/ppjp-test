@@ -34,8 +34,11 @@ struct TweaksView: View {
                 
                 Section {
                     if raveSupported() || weOnADebugBuild {
+                        NavigationLink(Bi("Misaka26／Nugget 功能", "Misaka26 / Nugget Features", "Misaka26／Nugget 機能"), destination: FeatureCatalogView())
                         NavigationLink("MobileGestalt 修改", destination: GestaltView())
                     }
+                    NavigationLink(Bi("状态栏编辑", "Status Bar Editor", "ステータスバー編集"), destination: StatusBarEditorView())
+                    NavigationLink(Bi("容器模板", "Container Templates", "コンテナ系テンプレート"), destination: ContainerTemplateView())
                     NavigationLink("系统配置与监管", destination: ConfigView())
                     NavigationLink("任意文件替换", destination: OperationsView())
                 } header: {

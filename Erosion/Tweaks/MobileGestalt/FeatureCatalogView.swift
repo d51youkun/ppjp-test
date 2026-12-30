@@ -1,0 +1,822 @@
+//
+//  FeatureCatalogView.swift
+//  Erosion
+//
+//  Misaka26 / Nugget 機能カタログ（日本語版 1.1.0 で追加）。
+//
+//  方針:
+//  - Misaka26 はソース非公開・ライセンスなし、Nugget は AGPL-3.0 で
+//    partial restore / BookRestore 経路が iOS 27 でデータ損失警告のため、
+//    どちらもコードは写さず、公開されているキー・パスという事実だけを
+//    仕様参照して自前実装している。
+//  - 分類1（MobileGestalt）: GestaltStore のステージングに乗り、
+//    差分プレビュー → 変更前スナップショット → 原位書き込み →
+//    読回検証 → 失敗時自動ロールバック（mgWriteDetailed）を通る。
+//  - 分類2（コンテナ系）: 専用画面（ステータスバー編集、
+//    コンテナ系テンプレート、PosterBoard、液態ガラスとMetal HUD、
+//    任意ファイル置換）へ誘導する。各画面が自前のバックアップを持つ。
+//  - 分類3（利用不可）: できるふりをせず、理由を表示して無効化する。
+//  - 純正 OriginalGestalt バックアップには一切触れない。
+//    ワンタップ復元と「クリアしてキャッシュを再構築」→冷再起動の
+//    導線は既存実装（mgExecuteFactoryRestore /
+//    mgExecuteCleanCacheRebuild）をそのまま使う。
+//
+
+import SwiftUI
+
+struct FeatureCatalogView: View {
+    @EnvironmentObject private var mgr: ErosionManager
+    @StateObject private var store = GestaltStore.shared
+
+    @State private var hasWriteAccess = false
+    @State private var isGrantingAccess = false
+    @State private var grantNote = "MobileGestalt へのアクセスを確認中です"
+    @State private var baselineDict: NSDictionary = [:]
+    @State private var hasLoaded = false
+    @State private var diffPayload: CatalogDiffPayload? = nil
+
+    /// 危険項目（地域・機種偽装、内部系）の明示的な解錠。
+    /// 既定は OFF。ON にしても各項目の警告は残る。
+    @AppStorage("catalogDangerUnlock") private var dangerUnlock = false
+    @AppStorage("catalogDeviceNameEnabled") private var deviceNameEnabled = false
+    @AppStorage("catalogDeviceName") private var deviceName = ""
+    @State private var spoofProductType = ""
+    @State private var ogProductType = ""
+    @State private var ogDeviceName = ""
+
+    private struct CatalogDiffPayload: Identifiable {
+        let id = UUID()
+        let diffs: [MGDiffItem]
+        let candidate: NSMutableDictionary
+    }
+
+    private var isPadDevice: Bool { machineName().contains("iPad") }
+    private var originalRegionCode: String {
+        (store.originalCacheExtraValue(forKey: MGKey.regionCode) as? String) ?? ""
+    }
+    private var originalRegionSysconfig: String {
+        (store.originalCacheExtraValue(forKey: MGKey.regionSysconfig) as? String) ?? ""
+    }
+    private var isJapanModel: Bool {
+        originalRegionCode == "J" || originalRegionSysconfig == "J/A"
+    }
+
+    var body: some View {
+        List {
+            statusSection
+            safetySection
+            misakaSection
+            nuggetGestaltSection
+            containerSection
+            unavailableSection
+            guardSection
+        }
+        .navigationTitle("Misaka26／Nugget 機能")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("適用") { prepareApply() }
+                    .fontWeight(.semibold)
+                    .disabled(!hasWriteAccess || !hasLoaded)
+            }
+        }
+        .sheet(item: $diffPayload) { payload in
+            NavigationStack {
+                List {
+                    Section {
+                        ForEach(payload.diffs) { item in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(item.label)
+                                    .font(.subheadline.weight(.semibold))
+                                Text(item.keyPath)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                Text("変更前：\(item.beforeText)")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                Text("変更後：\(item.afterText)")
+                                    .font(.system(.caption, design: .monospaced).weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    } header: {
+                        Text("キー値の変更が全\(payload.diffs.count)件")
+                    } footer: {
+                        Text("「確認して書き込む」を押すと、現在のキャッシュを変更前スナップショットとして保存し、原位書き込みと読回検証を行います。検証に失敗した場合は自動で変更前の状態へ戻します。純正バックアップは上書きしません。")
+                    }
+                }
+                .navigationTitle("変更の差分プレビュー")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("キャンセル") { diffPayload = nil }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("確認して書き込む") {
+                            let candidate = payload.candidate
+                            diffPayload = nil
+                            commit(candidate)
+                        }
+                        .fontWeight(.semibold)
+                    }
+                }
+            }
+        }
+        .onAppear { loadIfNeeded() }
+    }
+
+    // MARK: - 状態
+
+    private var statusSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                Image(systemName: hasWriteAccess ? "checkmark.shield.fill" : "lock.circle.fill")
+                    .foregroundStyle(hasWriteAccess ? .green : .orange)
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hasWriteAccess ? "書き込み可能（差分確認つき）" : "書き込み不可")
+                        .font(.subheadline.weight(.semibold))
+                    Text(grantNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if isGrantingAccess { ProgressView() }
+            }
+            .padding(.vertical, 2)
+
+            LabeledContent("端末", value: machineName())
+            LabeledContent("システム", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)（\(buildNumber())）")
+            LabeledContent("経路", value: isSplorkRouteActive() ? "hotd0g（Splork）" : "worse_query")
+            if !originalRegionCode.isEmpty || !originalRegionSysconfig.isEmpty {
+                LabeledContent("純正の地域", value: "\(originalRegionCode) / \(originalRegionSysconfig)")
+            }
+            LabeledContent("純正バックアップ", value: fm.fileExists(atPath: MGURL.savedGestaltURL.path) ? "保存済み（上書きしません）" : "未保存（初回読み込み時に保存）")
+        } header: {
+            HeaderLabel("状態", symbol: "info.circle")
+        } footer: {
+            Text("対象は iPad Pro 11インチ（M5）・iPadOS 27.3 Beta 1 です。OS を上げると worse_query 経路が使えなくなる場合があります。署名で App Group が剥がれた場合は書き込み不可と理由を表示し、落ちることはありません。KSign＋khoindvn 企業証明書では「証明書 Bundle ID を使う」設定が推奨です。最悪の場合は AppNextStore 署名を使ってください。")
+        }
+    }
+
+    private var safetySection: some View {
+        Section {
+            Button {
+                promptFactoryRestore()
+            } label: {
+                Label("ワンタップで純正へ復元", systemImage: "arrow.counterclockwise.shield.fill")
+            }
+            .disabled(!hasWriteAccess)
+
+            Button(role: .destructive) {
+                Alertinator.shared.alert(
+                    title: "クリアしてキャッシュを再構築しますか？",
+                    body: "システムの MobileGestalt キャッシュを削除し、次回の冷再起動（電源オフ→オン）でハードウェアから純正状態を再生成します。Respring では不十分です。純正バックアップはアーカイブへ退避され、汚染されません。",
+                    actionLabel: "再構築を準備する",
+                    action: {
+                        switch mgExecuteCleanCacheRebuild() {
+                        case .success:
+                            Alertinator.shared.alert(
+                                title: "再構築の準備ができました",
+                                body: "アプリを終了し、電源を切ってから入れ直してください（冷再起動）。起動後に Siri AI などの表示が純正に戻っているか確認してください。",
+                                showCancel: false,
+                                actionLabel: "終了して手動再起動",
+                                action: { exitinator() }
+                            )
+                        case .failure(let err):
+                            Alertinator.shared.alert(title: "再構築に失敗しました", body: err.localizedDescription)
+                        }
+                    }
+                )
+            } label: {
+                Label("クリアしてキャッシュを再構築", systemImage: "trash")
+            }
+            .disabled(!hasWriteAccess)
+
+            NavigationLink(destination: GestaltView()) {
+                Label("MobileGestalt 詳細画面（既存の全トグル）", systemImage: "slider.horizontal.3")
+            }
+            NavigationLink(destination: CustomKeyView()) {
+                Label("カスタムキー編集", systemImage: "pencil")
+            }
+        } header: {
+            HeaderLabel("安全装置", symbol: "shield.lefthalf.filled")
+        } footer: {
+            Text("変更はすべて差分プレビューで確認してから書き込みます。変更前スナップショットを保存し、読回検証に失敗したら自動ロールバックします。")
+        }
+    }
+
+    // MARK: - Misaka26（分類1を中心に全件）
+
+    private var misakaSection: some View {
+        Section {
+            // TrollPad: iPhone 専用。iPad では無効化し、既に ON の場合だけ OFF を許可する。
+            PlainToggle(
+                "TrollPad（マルチタスク）",
+                subtitle: isPadDevice
+                    ? "利用不可：iPhone 専用機能です。iPad では idiom 偽装になり Face ID／Wi-Fi 破損の危険があります"
+                    : "利用不可：iOS 26 以降ではブートループの危険があるため無効化しています",
+                infoType: .warning,
+                infoTitle: "TrollPad について",
+                infoMessage: "TrollPad は iPhone で iPadOS のマルチタスク界面を出す機能です。iPad では純正でマルチタスクが使えるため不要で、機種種別の偽装は Face ID や Wi-Fi を壊す危険があります。既に有効化されている場合だけ、ここで無効化できます。",
+                isOn: store.mgTrollPadBinding()
+            )
+            .disabled(!store.mgTrollPadBinding().wrappedValue)
+
+            PlainToggle("PWM 調光の有効化", subtitle: "設定に PWM 調光の項目を表示します。実効性は実機確認が必要です",
+                        isOn: store.mgKeyBinding([MGKey.pwm]))
+            PlainToggle("SRD モード（研究用界面）", subtitle: "界面フラグのみです。本物の SRD（ヒューズ焼き込み個体）の権限は得られません",
+                        infoType: .warning, infoTitle: "SRD モードについて",
+                        infoMessage: "ResearchFuse フラグを立てるだけです。セキュリティ研究用デバイスの entitlement や権限は得られません。表示が変わるだけの場合があります。",
+                        isOn: store.mgKeyBinding([MGKey.srd]))
+
+            PlainToggle("M／Pro チップ向けゲームのインストール許可",
+                        subtitle: "利用不可：キーが公開されていません。M5 は元々対象側のため、この端末では不要です",
+                        isOn: .constant(false))
+                .disabled(true)
+
+            PlainToggle("Dynamic Island",
+                        subtitle: isPadDevice ? "iPhone 専用です。iPad では設定表示のみで、画面サブタイプ偽装はレイアウト崩壊の危険があるため行いません" : "Dynamic Island の対応フラグです",
+                        infoType: .warning, infoTitle: "Dynamic Island について",
+                        infoMessage: "DeviceSupportsDynamicIsland フラグのみを変更します。iPad では物理的な島が無いため実表示は保証されません。画面サブタイプ（ArtworkDeviceSubType）の偽装は iPad では行いません。",
+                        isOn: store.mgKeyBinding([MGKey.island]))
+
+            PlainToggle("80％充電上限", subtitle: "設定に充電上限の項目を表示します（純正対応端末では表示のみ）",
+                        isOn: store.mgKeyBinding([MGKey.chargeLim]))
+            PlainToggle("起動音", subtitle: "電源投入時の起動音を有効化します",
+                        isOn: store.mgKeyBinding([MGKey.bootChime]))
+            PlainToggle("Stage Manager（ステージマネージャ）", subtitle: "M5 iPad は純正対応です。OFF 方向は実験的で、適用後は再起動してください",
+                        isOn: store.mgKeyBinding([MGKey.stageMgr]))
+
+            shutterMuteRow
+
+            PlainToggle("常時表示（AoD）", subtitle: "iPad は常時表示非対応パネル前提です。設定行が出ても実表示は保証されず、焼き付き・電池消費の注意が必要です",
+                        infoType: .warning, infoTitle: "常時表示について",
+                        infoMessage: "DeviceSupportsAlwaysOnDisplay と DeviceSupportsAlwaysOnTime を有効化します。iPad Pro M5 のパネルと電源管理が常時表示前提ではないため、表示されない・電池を大きく消費する可能性があります。実機確認が必要です。",
+                        isOn: store.mgKeyBinding([MGKey.AOD, MGKey.AOTime]))
+            PlainToggle("AoD Vibrancy（常時表示の鮮やかさ）", subtitle: "常時表示が有効な場合のみ意味を持ちます",
+                        isOn: store.mgKeyBinding([MGKey.AODVibrancy]))
+                .disabled(!store.isEnabled([MGKey.AOD]))
+
+            PlainToggle("Apple Pencil 設定の表示", subtitle: "M5 iPad は純正表示済みです",
+                        isOn: store.mgKeyBinding([MGKey.appPencil]))
+            PlainToggle("アクションボタン設定の表示", subtitle: "iPhone 専用ハードウェアです。iPad では設定画面の表示のみで、物理ボタンはありません",
+                        isOn: store.mgKeyBinding([MGKey.actButton]))
+            internalStorageRow
+            unavailableRow("Clock UI（ロック画面時計アニメーション）",
+                           reason: "利用不可：Feature Flags（/var/preferences/FeatureFlags）経路で、worse_query／hotd0g の認可範囲外です")
+            PlainToggle("衝突 SOS（Crash SOS）", subtitle: "iPhone のセンサー前提です。iPad では設定表示のみの可能性が高く、実効性はありません",
+                        isOn: store.mgKeyBinding([MGKey.crashDet]))
+            PlainToggle("タップでスリープ解除", subtitle: "iPad は純正対応です（iPhone SE 向け機能）",
+                        isOn: store.mgKeyBinding([MGKey.tapToWake]))
+            appleIntelligenceRow
+            unavailableRow("横向き Face ID",
+                           reason: "利用不可：キーが公開されていません。iPad は横向き Face ID に純正対応しています")
+            unavailableRow("旧写真 UI",
+                           reason: "利用不可：iOS 18 ベータ期の Feature Flags 機能で、iPadOS 27.3 では使えません")
+            ipadAppsRow
+            developerModeRow
+            PlainToggle("Camera Control 設定の表示", subtitle: "iPhone 16 以降専用ハードウェアです。iPad では設定画面の表示のみです",
+                        isOn: store.mgKeyBinding([MGKey.camButton, MGKey.grapPefr]))
+            sleepApneaRow
+            unavailableRow("Find My Friend（KH／A）",
+                           reason: "利用不可：キーが公開されておらず、韓国版への地域偽装とみられます。日本版での地域・規制モデル偽装は Siri AI が旧表示に落ちた実例があるため実装しません")
+            unavailableRow("通話録音の挨拶無効化",
+                           reason: "利用不可：Misaka26 自体が未実装（今後の機能）で、iPad は通話録音の対象外です")
+            NavigationLink(destination: OperationsView()) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("カスタムパス編集")
+                    Text("到達可能なコンテナ範囲内の任意ファイル置換画面へ移動します。範囲外の任意パス書き込みは利用不可です")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            HeaderLabel("Misaka26 機能", symbol: "wand.and.stars")
+        } footer: {
+            Text("Misaka26 はソース非公開・ライセンスなしのため、コードは写さず公開キーだけを仕様参照して自前実装しています。トグルはステージング編集で、右上の「適用」→差分確認で初めて書き込みます。")
+        }
+    }
+
+    private var shutterMuteRow: some View {
+        let rules = [
+            MGSlotRule(key: MGKey.shutterRelaxation, targetValue: true, required: true),
+            MGSlotRule(key: MGKey.shutterKeyboardMutePreserve, targetValue: false, required: false),
+            MGSlotRule(key: MGKey.shutterLegacyMutePreserve, targetValue: false, required: false)
+        ]
+        let canModify = store.canModifySlotRules(rules)
+        return PlainToggle(
+            "シャッター音の無効化",
+            subtitle: canModify
+                ? "地域偽装を使わない実験スロット方式です。日本版の地域・規制モデルは変更しません。実効性は実機確認が必要です"
+                : "利用不可：このシステムでは対象スロットを解決できませんでした",
+            infoType: .warning,
+            infoTitle: "シャッター音について",
+            infoMessage: "日本版（J／A）で RegionCode や規制モデルを海外版へ偽装すると、Siri AI が旧 Apple Intelligence 表示に落ちた実例があります。そのため地域偽装方式は実装せず、既存の実験スロット（シャッター緩和）だけを使います。効かない場合は地域偽装へ進まず、純正へ復元してください。",
+            isOn: store.mgSlotRulesBinding(rules)
+        )
+        .disabled(!canModify)
+    }
+
+    private var internalStorageRow: some View {
+        let binding = store.mgKeyBinding([MGKey.intBuild])
+        let locked = !dangerUnlock && !binding.wrappedValue
+        return PlainToggle(
+            "内部ストレージ表示（Internal Build）",
+            subtitle: locked
+                ? "ガード中：Apple Intelligence と競合するため、下の「危険項目の解錠」を ON にした場合のみ変更できます"
+                : "内部ビルド表示を有効化します。一部端末で問題が起きる報告があります",
+            infoType: .warning,
+            infoTitle: "内部ストレージ表示について",
+            infoMessage: "InternalBuild フラグです。Apple Intelligence のモデル取得や Siri に悪影響が出る報告があるため、既定ではガードしています。異常が出たら即座に OFF にして再起動するか、ワンタップ復元を使ってください。",
+            isOn: binding
+        )
+        .disabled(locked)
+    }
+
+    private var appleIntelligenceRow: some View {
+        let binding = store.mgKeyBinding(MGKey.appIntellAllKeys)
+        return PlainToggle(
+            "Apple Intelligence",
+            subtitle: isAppleIntellHD()
+                ? "M5 iPad は純正対応です。OFF 方向は Siri AI を壊す危険があるため、通常は変更しないでください"
+                : "Apple Intelligence 対応フラグです。eligibility 側は到達範囲外のため、表示のみの場合があります",
+            infoType: .warning,
+            infoTitle: "Apple Intelligence について",
+            infoMessage: "DeviceSupportsGenerativeModelSystems などのフラグです。SiriHub の有効化、Audio Intelligence の強開、Personal Translator の誤 OFF、Internal Settings との競合は既存ガードで防いでいます。日本版での地域・規制モデル偽装と組み合わせると Siri AI が旧表示に落ちる実例があります。",
+            isOn: binding
+        )
+        .disabled(isAppleIntellHD() && !dangerUnlock)
+        .onChange(of: binding.wrappedValue) { _, newVal in
+            if newVal {
+                store.mgPullKeys([MGKey.intBuild, MGKey.intInstall])
+            }
+        }
+    }
+
+    private var ipadAppsRow: some View {
+        PlainToggle(
+            "iPad アプリ対応",
+            subtitle: isPadDevice ? "iPhone で iPad アプリを動かす機能です。iPad では実質無関係ですが、値は変更できます" : "iPad アプリの実行を許可します",
+            isOn: ipadAppsBinding
+        )
+    }
+
+    private var ipadAppsBinding: Binding<Bool> {
+        Binding(
+            get: {
+                if let arr = store.cacheExtra[MGKey.ipadApps] as? [NSNumber] {
+                    return arr.map { $0.intValue } == [1, 2]
+                }
+                if let arr = store.cacheExtra[MGKey.ipadApps] as? NSArray {
+                    return arr.count == 2
+                }
+                return false
+            },
+            set: { enabled in
+                store.objectWillChange.send()
+                if enabled {
+                    store.cacheExtra[MGKey.ipadApps] = [1, 2]
+                } else if let ogVal = store.originalCacheExtraValue(forKey: MGKey.ipadApps) {
+                    store.cacheExtra[MGKey.ipadApps] = ogVal
+                } else {
+                    store.cacheExtra[MGKey.ipadApps] = [1]
+                }
+            }
+        )
+    }
+
+    private var developerModeRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            PlainToggle(
+                "開発者モード（内部インストール）",
+                subtitle: dangerUnlock || store.isKeyEnabled(MGKey.intInstall)
+                    ? "内部インストール表示を有効化します。Apple Intelligence と競合する場合があります"
+                    : "ガード中：Apple Intelligence と競合するため、下の「危険項目の解錠」を ON にした場合のみ変更できます",
+                infoType: .warning,
+                infoTitle: "開発者モードについて",
+                infoMessage: "開発者モード自体は純正の「設定 → プライバシーとセキュリティ → デベロッパモード」で有効化できます。ここで変更するのは apple-internal-install フラグで、内部向け表示系です。Metal HUD はコンテナ系画面で設定できます。",
+                isOn: store.mgKeyBinding([MGKey.intInstall])
+            )
+            .disabled(!dangerUnlock && !store.isKeyEnabled(MGKey.intInstall))
+            NavigationLink(destination: GlobalPreferencesView()) {
+                Text("Metal HUD の設定画面へ")
+                    .font(.subheadline)
+            }
+        }
+    }
+
+    private var sleepApneaRow: some View {
+        let rules = [MGSlotRule(key: MGKey.breathingDisturbances, targetValue: true)]
+        let canModify = store.canModifySlotRules(rules)
+        return PlainToggle(
+            "睡眠時無呼吸の通知",
+            subtitle: canModify
+                ? "Apple Watch／iPhone のヘルス前提です。iPad 単体では実効性が無い場合があります"
+                : "利用不可：このシステムでは対象スロットを解決できませんでした",
+            isOn: store.mgSlotRulesBinding(rules)
+        )
+        .disabled(!canModify)
+    }
+
+    // MARK: - Nugget MobileGestalt 系（分類1）
+
+    private var nuggetGestaltSection: some View {
+        Section {
+            PlainToggle("壁紙パララックスの無効化", subtitle: "UIParallaxCapability を 0 にします。ホーム画面の視差も止まります",
+                        isOn: parallaxBinding)
+            PlainToggle("Liquid Glass 低電力描画", subtitle: "液態ガラスの描画負荷を下げます。完全無効化はコンテナ系画面の細部トグルを使ってください",
+                        isOn: store.mgKeyBinding([MGKey.liquidGlassLowPower]))
+            deviceNameRow
+            spoofRow
+            regionRow
+            unavailableRow("iPhone X ジェスチャ",
+                           reason: "利用不可：iPhone SE 専用（画面サブタイプ 2436）です。iPad では非表示扱いとし、偽装は行いません")
+            unavailableRow("iPhone で iPadOS 有効化",
+                           reason: "利用不可：iPhone 専用で、CacheData の直接書換を伴います。iPad では不要かつ純正バックアップ汚染の危険があるため実装しません")
+            unavailableRow("EU Enabler",
+                           reason: "利用不可：/var/db/os_eligibility と MobileAsset 配下への書き込みが必要で、認可範囲外です。日本版では地域偽装ガードにも抵触します")
+            unavailableRow("AI Enabler（eligibility 部分）",
+                           reason: "利用不可：/var/db/eligibilityd への書き込みが必要で、認可範囲外です。M5 iPad は純正対応のため不要です。Gestalt フラグ部分は上の Apple Intelligence トグルです")
+        } header: {
+            HeaderLabel("Nugget 機能（MobileGestalt）", symbol: "gearshape.2")
+        } footer: {
+            Text("Nugget は AGPL-3.0 で、配送経路（partial restore／BookRestore）は iOS 27 でデータ損失警告のため使いません。キーという事実だけを仕様参照し、自前実装しています。")
+        }
+    }
+
+    private var parallaxBinding: Binding<Bool> {
+        Binding(
+            get: {
+                if let num = store.cacheExtra[MGKey.parallaxCapability] as? NSNumber {
+                    return num.intValue == 0
+                }
+                return false
+            },
+            set: { enabled in
+                store.objectWillChange.send()
+                if enabled {
+                    store.cacheExtra[MGKey.parallaxCapability] = 0
+                } else {
+                    store.restoreOrRemoveKey(MGKey.parallaxCapability)
+                }
+            }
+        )
+    }
+
+    private var deviceNameRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("機種名の変更", isOn: $deviceNameEnabled)
+            if deviceNameEnabled {
+                TextField("表示する機種名（例：iPad Pro 11インチ（M5））", text: $deviceName)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Text("「適用」時に ArtworkTraits と機種名キーへ反映します。空欄のままでは書き込みません。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var spoofRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("機種偽装", selection: $spoofProductType) {
+                Text("純正のまま（\(ogProductType.isEmpty ? machineName() : ogProductType)）").tag(ogProductType)
+                Text("iPad Pro 11インチ（M4）iPad16,3").tag("iPad16,3")
+                Text("iPad Pro 11インチ（M4・セルラー）iPad16,4").tag("iPad16,4")
+                Text("iPad Pro 11インチ（M2）iPad14,3").tag("iPad14,3")
+                Text("iPad Pro 11インチ（M2・セルラー）iPad14,4").tag("iPad14,4")
+            }
+            .disabled(!dangerUnlock)
+            Text(dangerUnlock
+                 ? "警告：機種偽装は Face ID／Wi-Fi の破損や Siri AI の劣化を招く場合があります。M5（iPad17,1）より新しい偽装先は無く、ダウングレード偽装のみです。異常時はワンタップ復元かキャッシュ再構築で戻してください"
+                 : "ガード中：Face ID／Wi-Fi 破損の危険があるため、下の「危険項目の解錠」を ON にした場合のみ変更できます")
+                .font(.caption)
+                .foregroundStyle(.orange)
+        }
+    }
+
+    private var regionRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            PlainToggle(
+                "地域制限の解除",
+                subtitle: isJapanModel
+                    ? "ガード中：日本版（J／A）での地域・規制モデル偽装は Siri AI が旧 Apple Intelligence 表示に落ちた実例があるため、この端末では有効化できません"
+                    : "RegionCode と販売地域を変更します。規制モデル偽装を伴う場合は Siri AI 劣化の危険があります",
+                infoType: .warning,
+                infoTitle: "地域制限の解除について",
+                infoMessage: "中国版の制限解除を想定した既存機能です。日本版 iPad Pro M5 では、地域や規制モデルを海外版へ偽装すると Siri AI が旧表示に落ちた実例があるため、ここでは有効化を止めています。シャッター音対策としても地域偽装は使わないでください。",
+                isOn: store.mgRegionRestrictionsBinding()
+            )
+            .disabled(isJapanModel || (!dangerUnlock && !store.mgRegionRestrictionsBinding().wrappedValue))
+        }
+    }
+
+    // MARK: - コンテナ系（分類2）
+
+    private var containerSection: some View {
+        Section {
+            NavigationLink(destination: PosterBoardView()) {
+                catalogLinkLabel("PosterBoard（アニメーション壁紙・記述子）",
+                                 "既成パッケージの適用と記述子管理。動画からの新規生成は行いません")
+            }
+            NavigationLink(destination: StatusBarEditorView()) {
+                catalogLinkLabel("ステータスバー編集",
+                                 "キャリア名・時刻・日付・電池詳細・アイコン表示などを編集します")
+            }
+            NavigationLink(destination: GlobalPreferencesView()) {
+                catalogLinkLabel("SpringBoard／内部オプション・Liquid Glass・Metal HUD",
+                                 "到達可能な全体設定ファイルで変更できる項目です。Managed Preferences 専用項目は利用不可として下に明示します")
+            }
+            NavigationLink(destination: ContainerTemplateView()) {
+                catalogLinkLabel("テンプレート（カスタム操作・ファイル編集）",
+                                 "プリセット適用と、JSON テンプレートの取り込み・プレビュー・適用・復元ができます")
+            }
+            NavigationLink(destination: OperationsView()) {
+                catalogLinkLabel("任意ファイル置換（カスタムパス）",
+                                 "到達可能な範囲内のファイル置換です。変更前バックアップつきです")
+            }
+        } header: {
+            HeaderLabel("Nugget 機能（コンテナ系）", symbol: "folder")
+        } footer: {
+            Text("各画面は変更前バックアップ・差分確認・失敗時の復元を持ちます。到達できないパスは書き込まず、理由を表示します。")
+        }
+    }
+
+    private func catalogLinkLabel(_ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - 利用不可（分類3）
+
+    private var unavailableSection: some View {
+        Section {
+            unavailableRow("デーモン無効化",
+                           reason: "利用不可：/var/db/com.apple.xpc.launchd/disabled.plist（root 所有）への書き込みが必要で、認可範囲外です。OTA・位置情報・Spotlight などの停止は行いません")
+            unavailableRow("Feature Flags",
+                           reason: "利用不可：/var/preferences/FeatureFlags/Global.plist への書き込みが必要で、認可範囲外です。Clock UI・旧写真 UI・Liquid Glass のフラグ無効化はここに含まれます")
+            unavailableRow("SpringBoard オプション（Managed Preferences 専用分）",
+                           reason: "利用不可：/var/Managed Preferences 配下への書き込みが必要で、認可範囲外です。到達可能な全体設定で代替できる項目はコンテナ系画面にあります")
+            unavailableRow("内部オプション（Managed Preferences 専用分）",
+                           reason: "利用不可：アプリ別デバッグ設定など Managed Preferences 配下の項目は認可範囲外です。Metal HUD など到達可能な項目はコンテナ系画面にあります")
+            unavailableRow("Liquid Glass 完全無効化（Feature Flags 分）",
+                           reason: "利用不可：Feature Flags 経路は認可範囲外です。全体設定の細部トグルと低電力描画で負荷を下げる代替を用意しています")
+            unavailableRow("ロック画面フットノート／解像度変更／OTA 無効化",
+                           reason: "利用不可：いずれも Managed Preferences または遮断対象のシステムグループ配下で、認可範囲外です")
+        } header: {
+            HeaderLabel("利用不可（理由つき）", symbol: "nosign")
+        } footer: {
+            Text("Nugget では partial restore／BookRestore で書いていた項目です。iPadOS 27.3 Beta 1 の worse_query／hotd0g 認可範囲外のため、できるふりはしません。実機で到達が証明できた項目だけ、将来の版で分類を変更します。")
+        }
+    }
+
+    private func unavailableRow(_ title: String, reason: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "nosign")
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .foregroundStyle(.secondary)
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    // MARK: - ガード
+
+    private var guardSection: some View {
+        Section {
+            Toggle("危険項目の解錠", isOn: $dangerUnlock)
+            Text("ON にすると、内部ストレージ表示・開発者モード・機種偽装・Apple Intelligence の変更が可能になります。SiriHub 有効化、Audio Intelligence の強開、Personal Translator の誤 OFF、Internal Settings と Apple Intelligence の競合、日本版での地域・規制モデル偽装は、解錠しても既存ガードで防ぎます。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if store.isSiriHubConflictActive() {
+                PlainToggle(
+                    "SiriHub の競合を修復",
+                    subtitle: "iPad で Siri が固まる競合を検出しました。OFF にして適用し、再起動してください",
+                    infoType: .warning,
+                    infoTitle: "SiriHub について",
+                    infoMessage: "SiriHub はホームハブ向けで、iPad で有効化すると Siri が固まる実例があります。ここでは修復（無効化）だけを許可します。",
+                    isOn: store.mgSafeSiriHubGuardrailBinding()
+                )
+            }
+            if store.isAdvAppleIntellConflictActive() || store.isPersonalTranslatorAccidentallyDisabled() {
+                PlainToggle(
+                    "進階 AI フラグの競合を修復",
+                    subtitle: "Audio Intelligence の強開、または Personal Translator の誤 OFF を検出しました。OFF にして適用し、再起動してください",
+                    infoType: .warning,
+                    infoTitle: "進階 AI フラグについて",
+                    infoMessage: "Audio Intelligence は純正 OFF、Personal Translator は純正 ON です。逆向きにすると写真のクリーンアップなどが壊れるため、ここでは修復だけを許可します。",
+                    isOn: store.mgSafeAdvAppleIntellGuardrailBinding()
+                )
+            }
+        } header: {
+            HeaderLabel("危険な組み合わせのガード", symbol: "exclamationmark.triangle")
+        }
+    }
+
+    // MARK: - 読み込み・適用
+
+    private func loadIfNeeded() {
+        if ogProductType.isEmpty {
+            ogProductType = currentOriginalMachineName()
+            spoofProductType = ogProductType
+        }
+        guard !hasLoaded, !isGrantingAccess else { return }
+        if fm.isWritableFile(atPath: MGURL.fsGestaltURL.path) {
+            hasWriteAccess = true
+            grantNote = "MobileGestalt へ書き込めます。変更は差分確認後にのみ書き込みます"
+            loadDict()
+            return
+        }
+        isGrantingAccess = true
+        Task {
+            let res = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+            isGrantingAccess = false
+            hasWriteAccess = res.0 || fm.isWritableFile(atPath: MGURL.fsGestaltURL.path)
+            if hasWriteAccess {
+                grantNote = "MobileGestalt へ書き込めます。変更は差分確認後にのみ書き込みます"
+            } else if res.1 == -1 {
+                grantNote = "利用不可：署名に使える App Group がありません。KSign では「証明書 Bundle ID を使う」を有効にして再署名するか、AppNextStore 署名を使ってください"
+            } else if res.1 == -8 {
+                grantNote = "利用不可：証明書に Siri 権限が無い、または「ショートカット」アプリがありません"
+            } else {
+                grantNote = "利用不可：書き込み認可に失敗しました（コード \(res.1)）。アプリを再起動して再試行してください"
+            }
+            loadDict()
+        }
+    }
+
+    private func loadDict() {
+        guard let data = try? Data(contentsOf: MGURL.fsGestaltURL),
+              mgValidatePlistData(data).0 else {
+            grantNote = "MobileGestalt を読み込めませんでした。認可状態を確認してください"
+            return
+        }
+        // 純正バックアップが無い場合だけ初回採取する。既存は絶対に上書きしない。
+        _ = try? mgEnsureOriginalBackupWithVault(liveData: data)
+        guard let baseline = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? NSDictionary,
+              let current = (try? PropertyListSerialization.propertyList(from: data, options: [.mutableContainersAndLeaves], format: nil)) as? NSMutableDictionary else {
+            grantNote = "MobileGestalt の解析に失敗しました"
+            return
+        }
+        baselineDict = baseline
+        store.mgCurrentDict = current
+        MGCacheDataCoordinator.shared.recordBaselineIfNeeded(
+            liveDict: current,
+            savedOriginalDict: NSDictionary(contentsOf: MGURL.savedGestaltURL)
+        )
+        if let cacheExtra = current["CacheExtra"] as? NSDictionary,
+           let artwork = cacheExtra[MGKey.artwork] as? NSDictionary {
+            ogDeviceName = artwork["ArtworkDeviceProductDescription"] as? String ?? ""
+            if deviceName.isEmpty { deviceName = ogDeviceName }
+            if let prod = cacheExtra[MGKey.prodType] as? String, !prod.isEmpty {
+                spoofProductType = prod
+            }
+        }
+        hasLoaded = true
+    }
+
+    private func buildCandidate() throws -> NSMutableDictionary {
+        let snapshot = try PropertyListSerialization.data(fromPropertyList: store.mgCurrentDict, format: .binary, options: 0)
+        guard let candidate = (try? PropertyListSerialization.propertyList(from: snapshot, options: [.mutableContainersAndLeaves], format: nil)) as? NSMutableDictionary,
+              let cacheExtra = candidate["CacheExtra"] as? NSMutableDictionary else {
+            throw NSError(domain: "Erosion.Catalog", code: 1, userInfo: [NSLocalizedDescriptionKey: "書き込み候補を作成できませんでした"])
+        }
+        guard let artwork = cacheExtra[MGKey.artwork] as? NSMutableDictionary else {
+            throw NSError(domain: "Erosion.Catalog", code: 2, userInfo: [NSLocalizedDescriptionKey: "ArtworkTraits が見つからないため、画面特性を守るために書き込みを中止しました"])
+        }
+
+        // 機種名
+        if deviceNameEnabled {
+            let trimmed = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                throw NSError(domain: "Erosion.Catalog", code: 3, userInfo: [NSLocalizedDescriptionKey: "機種名が空欄です。入力するか、機種名の変更を OFF にしてください"])
+            }
+            artwork["ArtworkDeviceProductDescription"] = trimmed
+            cacheExtra[MGKey.modelNameOuter1] = trimmed
+            cacheExtra[MGKey.modelNameOuter2] = trimmed
+        }
+
+        // 機種偽装（解錠時のみ。未解錠では純正へ固定する）
+        if dangerUnlock, !spoofProductType.isEmpty {
+            cacheExtra[MGKey.prodType] = spoofProductType
+        } else if !ogProductType.isEmpty {
+            cacheExtra[MGKey.prodType] = ogProductType
+        }
+
+        // 日本版ガード: 地域・規制モデルは純正値へ固定し、偽装を候補へ入れない。
+        if isJapanModel {
+            for key in [MGKey.regionCode, MGKey.regionSysconfig, MGKey.regModelNumber] {
+                if let ogVal = store.originalCacheExtraValue(forKey: key) {
+                    cacheExtra[key] = ogVal
+                }
+            }
+            cacheExtra.removeObject(forKey: MGKey.regionInfo)
+        }
+
+        // CacheData スロット専用キーは CacheExtra へ残さない（既存画面と同じ掃除）。
+        if raveSupported() {
+            cacheExtra.removeObject(forKey: MGKey.regionInfo)
+            cacheExtra.removeObject(forKey: "0L5PkT61qoH1b/B1USWqjQ")
+        }
+        for conflictKey in ["iyfxmLogGVIaH7aEgqwcIA", "4snMZS8LJkSctKypt2m+xA", "hiHut/WR+B9Lx/vd0WyeNg", "green-tea", "not-green-tea", "wapi"]
+            + MGKey.advAppIntellKeys + MGKey.mediaHealthAllKeys + MGKey.experimentalCacheSlotKeys {
+            cacheExtra.removeObject(forKey: conflictKey)
+        }
+        return candidate
+    }
+
+    private func prepareApply() {
+        do {
+            let candidate = try buildCandidate()
+            if case .failure(let cacheErr) = MGCacheDataCoordinator.shared.validateTransition(from: baselineDict, to: candidate) {
+                throw cacheErr
+            }
+            let diffs = mgComputeDiff(from: baselineDict, to: candidate)
+            guard !diffs.isEmpty else {
+                Alertinator.shared.alert(title: "変更はありません", body: "現在の設定とシステムキャッシュが一致しているため、書き込みません。")
+                return
+            }
+            diffPayload = CatalogDiffPayload(diffs: diffs, candidate: candidate)
+        } catch {
+            Alertinator.shared.alert(title: "差分プレビューを作成できません", body: error.localizedDescription)
+        }
+    }
+
+    private func commit(_ candidate: NSMutableDictionary) {
+        do {
+            let cacheDataChanged = (baselineDict["CacheData"] as? Data) != (candidate["CacheData"] as? Data)
+            let data = try PropertyListSerialization.data(fromPropertyList: candidate, format: .binary, options: 0)
+            let res = mgWriteDetailed(data)
+            guard res.0 else { throw NSError(domain: "Erosion.Catalog", code: 4, userInfo: [NSLocalizedDescriptionKey: res.1]) }
+            Haptic.shared.play(.soft)
+            hasLoaded = false
+            loadDict()
+            Alertinator.shared.alert(
+                title: "書き込みと読回検証が完了しました",
+                body: cacheDataChanged
+                    ? "底层のバイナリキャッシュを変更しました。Respring だけでは不十分なため、電源オフ→オンの冷再起動をしてください。"
+                    : "反映には Respring、または冷再起動が必要です。地域や Apple Intelligence を変更した場合は冷再起動を推奨します。",
+                actionLabel: "今すぐ Respring",
+                action: { mgr.shouldRespring = true }
+            )
+        } catch {
+            Alertinator.shared.alert(title: "MobileGestalt への書き込みに失敗しました", body: error.localizedDescription)
+        }
+    }
+
+    private func promptFactoryRestore() {
+        Alertinator.shared.alert(
+            title: "純正へ復元しますか？",
+            body: "純正バックアップを検証してから書き戻します。検証に失敗した場合は書き込まず、「クリアしてキャッシュを再構築」への導線を表示します。",
+            actionLabel: "純正へ復元",
+            action: {
+                switch mgExecuteFactoryRestore(alsoResetConfigAndKeypad: false) {
+                case .restoredSuccessfully(let details):
+                    Haptic.shared.play(.soft)
+                    hasLoaded = false
+                    loadDict()
+                    Alertinator.shared.alert(
+                        title: "純正へ復元し、検証しました",
+                        body: details,
+                        actionLabel: "今すぐ Respring",
+                        action: { mgr.shouldRespring = true }
+                    )
+                case .blockedNeedsCleanRebuild(let title, let reason):
+                    Alertinator.shared.alert(
+                        title: title,
+                        body: reason,
+                        actionLabel: "クリアしてキャッシュを再構築",
+                        action: {
+                            switch mgExecuteCleanCacheRebuild() {
+                            case .success:
+                                Alertinator.shared.alert(
+                                    title: "再構築の準備ができました",
+                                    body: "アプリを終了し、電源を切ってから入れ直してください（冷再起動）。",
+                                    showCancel: false,
+                                    actionLabel: "終了して手動再起動",
+                                    action: { exitinator() }
+                                )
+                            case .failure(let err):
+                                Alertinator.shared.alert(title: "再構築に失敗しました", body: err.localizedDescription)
+                            }
+                        }
+                    )
+                case .failed(let reason):
+                    Alertinator.shared.alert(title: "純正への復元に失敗しました", body: reason)
+                }
+            }
+        )
+    }
+}

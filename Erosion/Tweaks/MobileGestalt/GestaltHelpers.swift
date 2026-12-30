@@ -172,7 +172,9 @@ func mgKeyDisplayName(_ key: String) -> String {
         "ZYqko/XM5zD3XBfN5RmaXA": L("多任务固定分屏"),
         "nVh/gwNpy7Jv1NOk00CMrw": L("多任务画中画"),
         "ArtworkDeviceSubType": L("屏幕子类型 (Subtype)"),
-        "ArtworkDeviceProductDescription": L("自定义机型名称")
+        "ArtworkDeviceProductDescription": L("自定义机型名称"),
+        MGKey.ipadApps: "iPad アプリ対応",
+        MGKey.parallaxCapability: "壁紙パララックス"
     ]
     return names[key] ?? key
 }

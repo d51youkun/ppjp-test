@@ -38,6 +38,30 @@ jobs:
           codesign -d --entitlements :- "$APP" 2>/dev/null | head -20 || true
           shasum -a 256 "$IPA"
           ls -l "$IPA"
+          VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          test "$IPA" = "Erosion_v${VER}_JA.ipa"
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="erosion-ja-v${VER}"
+          NOTES=$(cat <<NOTES
+          Erosion JA ${VER} (build 47)
+
+          Misaka26 / Nugget 機能カタログを追加しました。機能対応表は README を参照してください。
+          署名は KSign + khoindvn 企業証明書（「証明書 Bundle ID を使う」推奨）、最悪 AppNextStore。
+          実機未確認項目は README の実機確認欄を参照してください。
+          NOTES
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA" --clobber
+          else
+            gh release create "$TAG" "$IPA" --title "Erosion JA ${VER}" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
+          gh release view "$TAG" --json url --jq .url | tee release.log
+
       - name: Upload to kuku.lu
         run: |
           python3 tools/kukulu_upload.py "$IPA" | tee upload.log
@@ -46,12 +70,13 @@ jobs:
         run: |
           echo "## Erosion JA" >> "$GITHUB_STEP_SUMMARY"
           grep DOWNLOAD_URL upload.log >> "$GITHUB_STEP_SUMMARY" || true
+          cat release.log >> "$GITHUB_STEP_SUMMARY" || true
           ls -lh "$IPA" >> "$GITHUB_STEP_SUMMARY"
           shasum -a 256 "$IPA" >> "$GITHUB_STEP_SUMMARY"
       - name: Record result
         if: success()
         run: |
-          { grep DOWNLOAD_URL upload.log; ls -l "$IPA"; shasum -a 256 "$IPA"; date -u +%FT%TZ; } > BUILD_RESULT.txt
+          { grep DOWNLOAD_URL upload.log; cat release.log; ls -l "$IPA"; shasum -a 256 "$IPA"; date -u +%FT%TZ; } > BUILD_RESULT.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add BUILD_RESULT.txt

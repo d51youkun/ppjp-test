@@ -20,6 +20,8 @@ private struct GPToggleSpec: Identifiable {
     let titleEN: String
     let subtitleZH: String
     let subtitleEN: String
+    var titleJA: String = ""
+    var subtitleJA: String = 
     /// Value written into `.GlobalPreferences.plist` when the toggle is ON (`true` for standard flags, `false` for opt-out flags like `SolariumAllowHDR`).
     let activeBoolValue: Bool
 }
@@ -185,6 +187,103 @@ struct GlobalPreferencesView: View {
         )
     ]
 
+
+    // Nugget 内部オプション／SpringBoard オプションのうち、到達可能な
+    // .GlobalPreferences.plist で試せる項目（1.1.0）。Managed Preferences
+    // 専用項目は機能カタログで「利用不可」と明示する。
+    private static let internalSpecs: [GPToggleSpec] = [
+        GPToggleSpec(
+            key: "com.apple.SwiftUI.DisableSolarium",
+            titleZH: "禁用 SwiftUI 液态玻璃",
+            titleEN: "Disable SwiftUI Liquid Glass",
+            subtitleZH: "尝试关闭 SwiftUI 应用的液态玻璃材质",
+            subtitleEN: "Attempts to disable Liquid Glass in SwiftUI apps",
+            titleJA: "SwiftUI の Liquid Glass を無効化",
+            subtitleJA: "SwiftUI アプリの液態ガラス材質を止める設定を試します。効かない場合は Feature Flags 専用の可能性があります",
+            activeBoolValue: true
+        ),
+        GPToggleSpec(
+            key: "SBDontDimOrLockOnAC",
+            titleZH: "充电时不减光不锁屏",
+            titleEN: "Do Not Dim or Lock on AC",
+            subtitleZH: "充电时保持屏幕常亮",
+            subtitleEN: "Keeps the screen awake while charging",
+            titleJA: "充電中に減光・ロックしない",
+            subtitleJA: "充電中は画面を暗くせずロックもしない設定を試します",
+            activeBoolValue: true
+        ),
+        GPToggleSpec(
+            key: "SBHideACPower",
+            titleZH: "隐藏充电提示",
+            titleEN: "Hide AC Power Indicator",
+            subtitleZH: "隐藏充电状态提示",
+            subtitleEN: "Hides the charging indicator",
+            titleJA: "充電表示を隠す",
+            subtitleJA: "充電状態の表示を隠す設定を試します",
+            activeBoolValue: true
+        ),
+        GPToggleSpec(
+            key: "iMessageDiagnosticsEnabled",
+            titleZH: "iMessage 诊断",
+            titleEN: "iMessage Diagnostics",
+            subtitleZH: "启用 iMessage 诊断信息",
+            subtitleEN: "Enables iMessage diagnostics",
+            titleJA: "iMessage 診断",
+            subtitleJA: "iMessage の診断情報を有効化します",
+            activeBoolValue: true
+        ),
+        GPToggleSpec(
+            key: "IDSDiagnosticsEnabled",
+            titleZH: "IDS 诊断",
+            titleEN: "IDS Diagnostics",
+            subtitleZH: "启用 IDS 诊断信息",
+            subtitleEN: "Enables IDS diagnostics",
+            titleJA: "IDS 診断",
+            subtitleJA: "IDS の診断情報を有効化します",
+            activeBoolValue: true
+        ),
+        GPToggleSpec(
+            key: "VCDiagnosticsEnabled",
+            titleZH: "FaceTime 诊断",
+            titleEN: "FaceTime Diagnostics",
+            subtitleZH: "启用 FaceTime 诊断信息",
+            subtitleEN: "Enables FaceTime diagnostics",
+            titleJA: "FaceTime 診断",
+            subtitleJA: "FaceTime の診断情報を有効化します",
+            activeBoolValue: true
+        ),
+        GPToggleSpec(
+            key: "AccessoryDeveloperEnabled",
+            titleZH: "配件开发者模式",
+            titleEN: "Accessory Developer Mode",
+            subtitleZH: "启用配件开发者选项",
+            subtitleEN: "Enables accessory developer options",
+            titleJA: "アクセサリ開発者モード",
+            subtitleJA: "アクセサリ向け開発者オプションを有効化します",
+            activeBoolValue: true
+        ),
+        GPToggleSpec(
+            key: "SBHardwareButtonHintDropletsAlwaysVisibleInSnapshots",
+            titleZH: "截图显示硬件按钮提示",
+            titleEN: "Show Button Hints in Snapshots",
+            subtitleZH: "在截图中始终显示硬件按钮提示",
+            subtitleEN: "Always shows hardware button hints in snapshots",
+            titleJA: "スクリーンショットにボタン案内を表示",
+            subtitleJA: "スクリーンショットへ物理ボタンの案内を常時表示します",
+            activeBoolValue: true
+        ),
+        GPToggleSpec(
+            key: "GesturesEnabled",
+            titleZH: "iPad 风格键盘手势",
+            titleEN: "iPad-Style Keyboard Gestures",
+            subtitleZH: "启用键盘手势（主要面向 iPhone）",
+            subtitleEN: "Enables keyboard gestures (mainly for iPhone)",
+            titleJA: "キーボードジェスチャ",
+            subtitleJA: "iPad 風キーボードジェスチャを有効化します。主に iPhone 向けです",
+            activeBoolValue: true
+        )
+    ]
+
     private static var iOS26FallbackSpec: GPToggleSpec {
         GPToggleSpec(
             key: "SolariumForceFallback",
@@ -197,7 +296,7 @@ struct GlobalPreferencesView: View {
     }
 
     private var allManagedSpecs: [GPToggleSpec] {
-        var list = Self.overlaySpecs + Self.glassFineSpecs + Self.springBoardSpecs
+        var list = Self.overlaySpecs + Self.glassFineSpecs + Self.springBoardSpecs + Self.internalSpecs
         if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
             list.append(Self.iOS26FallbackSpec)
         }
@@ -270,6 +369,20 @@ struct GlobalPreferencesView: View {
                     "Tap Apply and Respring to take effect. Dangerous RTL mirroring, permanent lock-disable, and notification-mute flags are intentionally excluded."
                 ))
             }
+
+            Section {
+                ForEach(Self.internalSpecs) { spec in
+                    specToggleRow(spec)
+                }
+            } header: {
+                HeaderLabel(Bi("内部选项", "Internal Options", "内部オプション"), symbol: "ant")
+            } footer: {
+                Text(Bi(
+                    "仅包含可通过全局偏好文件到达的项目。Managed Preferences 专属项目在功能目录中标为不可用。强制从右往左排版等危险项不提供。",
+                    "Only items reachable through the global preferences file. Managed Preferences-only items are marked unavailable in the feature catalog. Dangerous RTL forcing is not offered.",
+                    "到達可能な全体設定ファイルで変更できる項目だけです。Managed Preferences 専用項目は機能カタログで利用不可と明示しています。強制右から左表示などの危険項目は提供しません。"
+                ))
+            }
         }
         .navigationTitle(Bi("液态玻璃与帧率浮窗", "Glass & Metal HUD"))
         .navigationBarTitleDisplayMode(.inline)
@@ -311,9 +424,9 @@ struct GlobalPreferencesView: View {
     private func specToggleRow(_ spec: GPToggleSpec) -> some View {
         Toggle(isOn: binding(for: spec)) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(Bi(spec.titleZH, spec.titleEN))
+                Text(spec.titleJA.isEmpty ? Bi(spec.titleZH, spec.titleEN) : Bi(spec.titleZH, spec.titleEN, spec.titleJA))
                     .font(.subheadline)
-                Text(Bi(spec.subtitleZH, spec.subtitleEN))
+                Text(spec.subtitleJA.isEmpty ? Bi(spec.subtitleZH, spec.subtitleEN) : Bi(spec.subtitleZH, spec.subtitleEN, spec.subtitleJA))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
