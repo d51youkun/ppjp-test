@@ -149,7 +149,7 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | PosterBoard 壁紙・着信音・レイアウト | Erosion・Terrain・Cardboard | 実装済み（既存） |
 | オンライン壁紙カタログ | Terrain | 2.0.0で実装（公開API取得・DL・お気に入り） |
 | コンテナ横断ファイルブラウザ | WQFiles・M7C10・Regitela | 実装済み（既存） |
-| plist／16進／SQLite／Mach-O ビューア・編集 | WQFiles・Regitela・M7C10 | 実装済み（1.2.0） |
+| plist編集／16進／SQLite／Mach-O ビューア | WQFiles・Regitela・M7C10 | 実装済み（1.2.0）。16進・SQLiteのその場上書き編集は、対象アプリのデータ破損を避けるため未実装（閲覧のみ） |
 | アーカイブ解凍（tar/gz/bz2/xz/deb） | Regitela | 実装済み（1.2.0） |
 | 外部形式バックアップ復元 | Regitela | 実装済み（1.2.0） |
 | Wi-Fiファイル共有 | WQFiles | 実装済み（既存） |
@@ -167,6 +167,13 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | AirLift 常駐 | M7C10 | 利用不可（AppNext側の役割。ペアリング互換テンプレートは実装済み） |
 | ダイヤラー／触覚 | 各ツール | 画面は維持、iPadでは実効なしと明示 |
 | Share Extension 経由の取り込み | GestaltX | App ID節約のため拡張は追加せず、各画面のファイル取り込みで代替 |
+| Shortcuts（App Intents）アクション | WQFiles・M7C10 | 未実装（自動実行で書き込み系を走らせるのは安全機構と両立しないため見送り） |
+| .3105 パッチ形式の取り込み | M7C10 | 未実装（任意ファイル置換の配布形式。署名・ハッシュ検証の基盤なしでは危険なため見送り） |
+| bad_query バックエンド | WorstGestalt | 未実装（27.3 Beta 1 では worse_query＋hotd0g で足りる。将来の保険候補） |
+| 動画からの壁紙生成 | GestaltX | 未実装（.tendies 取り込みとオンラインカタログで代替） |
+| Apple Watch 制御 | GestaltEdit | 利用不可（iPad は Watch とペアリングできない） |
+| カーネル Unlock（darksword） | Regitela | 対象外（M5・27.3 Beta 1 非対応） |
+| MobileHouseArrest 経路 | M7C10 | 利用不可（専用 Bundle ID＋プロファイル署名が必須で通常署名では使えない） |
 
 ライセンス: Erosion／Erosion-CN／GestaltX／GestaltEdit／M7C10／Regitela／WQFiles／
 Cardboard は GPL-3.0（出典明記）。WorstGestalt は公開ソースの仕様参照。
