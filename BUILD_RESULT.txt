@@ -1,0 +1,5 @@
+DOWNLOAD_URL: https://d.kuku.lu/u3wp8xvbz
+https://github.com/d51youkun/ppjp-test/releases/tag/erosion-ja-v1.1.0
+-rw-r--r--  1 runner  staff  8101892 Dec 30 08:52 Erosion_v1.1.0_JA.ipa
+8317e7c8c4ce8da7872f9b011061dbe473c82144da57524ec4333e7b8057def5  Erosion_v1.1.0_JA.ipa
+2026-12-30T08:52:26Z
