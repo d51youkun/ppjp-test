@@ -547,7 +547,7 @@ struct GlobalPreferencesView: View {
             }
 
             let targetURL = URL(fileURLWithPath: Self.prefsFilePath)
-            let wRes = writeFileAtomically(binaryData, to: targetURL)
+            let wRes = writeFileAtomically(binaryData, to: targetURL, createIfMissing: true)
             guard wRes.0 else {
                 throw NSError(domain: "Erosion.GP", code: 2, userInfo: [NSLocalizedDescriptionKey: wRes.1])
             }
@@ -618,7 +618,7 @@ struct GlobalPreferencesView: View {
             actionLabel: Bi("恢复并注销", "Restore & Respring"),
             action: {
                 let targetURL = URL(fileURLWithPath: Self.prefsFilePath)
-                let res = writeFileAtomically(bakData, to: targetURL)
+                let res = writeFileAtomically(bakData, to: targetURL, createIfMissing: true)
                 if res.0 {
                     Haptic.shared.notify(.success)
                     mgr.shouldRespring = true

@@ -1004,7 +1004,7 @@ struct MediaAndSpringBoardView: View {
             mgExcludeFromCloudBackup(Self.preSwitchBackupURL)
         }
 
-        let res = writeFileAtomically(data, to: iconURL)
+        let res = writeFileAtomically(data, to: iconURL, createIfMissing: true)
         guard res.0 else {
             Haptic.shared.notify(.error)
             Alertinator.shared.alert(
@@ -1016,7 +1016,7 @@ struct MediaAndSpringBoardView: View {
 
         let desiredURL = URL(fileURLWithPath: Self.desiredIconStatePath)
         if fm.fileExists(atPath: desiredURL.path) {
-            _ = writeFileAtomically(data, to: desiredURL)
+            _ = writeFileAtomically(data, to: desiredURL, createIfMissing: true)
         }
 
         Haptic.shared.notify(.success)

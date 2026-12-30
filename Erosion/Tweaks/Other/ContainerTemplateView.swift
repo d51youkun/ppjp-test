@@ -337,13 +337,13 @@ struct ContainerTemplateView: View {
             mgExcludeFromCloudBackup(preURL)
 
             let targetURL = URL(fileURLWithPath: template.target.filePath)
-            let res = writeFileAtomically(binaryData, to: targetURL)
+            let res = writeFileAtomically(binaryData, to: targetURL, createIfMissing: true)
             guard res.0 else {
                 throw NSError(domain: "Erosion.Template", code: 2, userInfo: [NSLocalizedDescriptionKey: res.1])
             }
             let readback = try Data(contentsOf: targetURL)
             guard readback == binaryData else {
-                _ = writeFileAtomically(loaded.data, to: targetURL)
+                _ = writeFileAtomically(loaded.data, to: targetURL, createIfMissing: true)
                 throw NSError(domain: "Erosion.Template", code: 3, userInfo: [NSLocalizedDescriptionKey: "読回検証に失敗したため、変更前の状態へ自動ロールバックしました"])
             }
             Haptic.shared.notify(.success)
@@ -386,7 +386,7 @@ struct ContainerTemplateView: View {
         try? loaded.data.write(to: preURL, options: .atomic)
         mgExcludeFromCloudBackup(preURL)
         let targetURL = URL(fileURLWithPath: target.filePath)
-        let res = writeFileAtomically(bakData, to: targetURL)
+        let res = writeFileAtomically(bakData, to: targetURL, createIfMissing: true)
         if res.0, (try? Data(contentsOf: targetURL)) == bakData {
             Haptic.shared.notify(.success)
             Alertinator.shared.alert(
@@ -396,7 +396,7 @@ struct ContainerTemplateView: View {
                 action: { mgr.shouldRespring = true }
             )
         } else {
-            _ = writeFileAtomically(loaded.data, to: targetURL)
+            _ = writeFileAtomically(loaded.data, to: targetURL, createIfMissing: true)
             Alertinator.shared.alert(title: "復元に失敗したため戻しました", body: res.1)
         }
     }

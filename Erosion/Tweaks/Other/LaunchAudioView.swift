@@ -163,13 +163,13 @@ struct LaunchAudioView: View {
                FileManager.default.fileExists(atPath: target.path) {
                 try FileManager.default.copyItem(at: target, to: backup)
             }
-            let res = writeFileAtomically(data, to: target)
+            let res = writeFileAtomically(data, to: target, createIfMissing: true)
             guard res.0 else { throw res.1 }
             let readback = try Data(contentsOf: target)
             guard readback == data else {
                 // ロールバック
                 if let original = try? Data(contentsOf: backup) {
-                    _ = writeFileAtomically(original, to: target)
+                    _ = writeFileAtomically(original, to: target, createIfMissing: true)
                 }
                 status = "読回検証に失敗したため元に戻しました"
                 return
@@ -187,7 +187,7 @@ struct LaunchAudioView: View {
         for target in launchImages + audioFiles {
             let backup = backupURL(for: target)
             if let data = try? Data(contentsOf: backup),
-               writeFileAtomically(data, to: target).0 {
+               writeFileAtomically(data, to: target, createIfMissing: true).0 {
                 restored += 1
             }
         }

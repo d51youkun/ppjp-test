@@ -14,6 +14,7 @@
 //
 
 import SwiftUI
+import UIKit
 import CryptoKit
 
 /// StatusBarOverrideData のレイアウト（arm64、リトルエンディアン）。
@@ -124,6 +125,7 @@ struct StatusBarEditorView: View {
     @State private var fileExists = false
     @State private var hasBackup = false
     @State private var diffLines: [String]? = nil
+    @State private var logLines: [String] = []
 
     var body: some View {
         List {
@@ -153,6 +155,12 @@ struct StatusBarEditorView: View {
                     Label("上書きをすべて消して純正表示へ", systemImage: "eraser")
                 }
                 .disabled(!isWritable)
+                Button {
+                    UIPasteboard.general.string = fullLogText()
+                    Haptic.shared.notify(.success)
+                } label: {
+                    Label("ログを全部コピー", systemImage: "doc.on.doc")
+                }
             } header: {
                 HeaderLabel("状態", symbol: "info.circle")
             } footer: {
@@ -468,9 +476,28 @@ struct StatusBarEditorView: View {
 
     // MARK: - 読み込み・書き込み
 
+    private func appendLog(_ line: String) {
+        logLines.append(line)
+        if logLines.count > 200 { logLines.removeFirst(logLines.count - 200) }
+    }
+
+    private func fullLogText() -> String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        var lines = [
+            "Gestalt+ \(version) (build \(build)) ステータスバー編集ログ",
+            "対象: \(Self.filePath)",
+            "ファイル存在: \(fileExists) / 書き込み可能: \(isWritable) / 初回バックアップ: \(hasBackup)",
+            "状態: \(statusNote)"
+        ]
+        lines.append(contentsOf: logLines)
+        return lines.joined(separator: "\n")
+    }
+
     private func loadState() async {
         isLoading = true
         defer { isLoading = false }
+        appendLog("読み込み開始")
 
         let dirGrant = await wq.grantAccessAsync(path: Self.dirPath, requireWrite: true)
         var lastGrant = dirGrant
@@ -478,7 +505,9 @@ struct StatusBarEditorView: View {
             lastGrant = await wq.grantAccessAsync(path: Self.filePath, requireWrite: true)
         }
 
+        appendLog("フォルダ認可: \(dirGrant.0) \(dirGrant.1)")
         fileExists = fm.fileExists(atPath: Self.filePath)
+        appendLog("対象ファイル存在: \(fileExists)")
         let dirWritable = fm.isWritableFile(atPath: Self.dirPath)
         let fileWritable = !fileExists || fm.isWritableFile(atPath: Self.filePath)
         isWritable = dirWritable && fileWritable
@@ -568,30 +597,71 @@ struct StatusBarEditorView: View {
     }
 
     private func writeAndVerify(_ data: Data, successTitle: String) {
+        Task { await writeAndVerifyAsync(data, successTitle: successTitle) }
+    }
+
+    private func writeAndVerifyAsync(_ data: Data, successTitle: String) async {
         let targetURL = URL(fileURLWithPath: Self.filePath)
+        // 書き込み直前に認可を取り直す（画面を開いてから時間が経つと失効し得るため）。
+        let dirGrant = await wq.grantAccessAsync(path: Self.dirPath, requireWrite: true)
+        appendLog("書き込み前フォルダ認可: \(dirGrant.0) code=\(dirGrant.1) \(dirGrant.2)")
+        let existedBefore = fm.fileExists(atPath: Self.filePath)
+        if existedBefore, !fm.isWritableFile(atPath: Self.filePath) {
+            let fileGrant = await wq.grantAccessAsync(path: Self.filePath, requireWrite: true)
+            appendLog("書き込み前ファイル認可: \(fileGrant.0) code=\(fileGrant.1) \(fileGrant.2)")
+        }
+        appendLog("書き込み開始: 既存ファイル=\(existedBefore) サイズ=\(data.count)")
+
         let previous = try? Data(contentsOf: targetURL)
         if let previous {
             try? previous.write(to: Self.preApplyURL, options: .atomic)
             mgExcludeFromCloudBackup(Self.preApplyURL)
+            // 初回バックアップがまだ無ければ、現在の対象ファイルからその場で作る。
+            if !fm.fileExists(atPath: Self.backupURL.path) {
+                let sha = SHA256.hash(data: previous).map { String(format: "%02x", $0) }.joined()
+                try? previous.write(to: Self.backupURL, options: .atomic)
+                mgExcludeFromCloudBackup(Self.backupURL)
+                try? Data(sha.utf8).write(to: Self.backupSHAURL, options: .atomic)
+                mgExcludeFromCloudBackup(Self.backupSHAURL)
+                hasBackup = fm.fileExists(atPath: Self.backupURL.path)
+                appendLog("初回バックアップを作成: \(hasBackup)")
+            }
+        } else {
+            appendLog("対象ファイルが無いため新規作成経路で書き込みます")
         }
-        let res = writeFileAtomically(data, to: targetURL)
+
+        // 初回は statusBarOverrides 自体が存在しないため createIfMissing が必須。
+        let res = writeFileAtomically(data, to: targetURL, createIfMissing: true)
+        appendLog("書き込み結果: \(res.0) \(res.1)")
         guard res.0 else {
-            Alertinator.shared.alert(title: "書き込みに失敗しました", body: res.1)
+            Alertinator.shared.alert(
+                title: "書き込みに失敗しました",
+                body: res.1 + "\n\n失敗した段階とエラーコードは上記のとおりです。「ログを全部コピー」で詳細をコピーして送ってください。",
+                actionLabel: "ログを全部コピー",
+                action: { UIPasteboard.general.string = fullLogText() }
+            )
             return
         }
         let readback = try? Data(contentsOf: targetURL)
         guard readback == data else {
+            appendLog("読回検証失敗: 読み戻しサイズ=\(readback?.count ?? -1)")
             // 読回検証に失敗したら変更前へ自動ロールバックする。
             if let previous {
-                _ = writeFileAtomically(previous, to: targetURL)
+                _ = writeFileAtomically(previous, to: targetURL, createIfMissing: true)
+            } else {
+                // 新規作成だった場合は、作ったファイルを消して元の状態へ戻す。
+                try? fm.removeItem(at: targetURL)
             }
             Alertinator.shared.alert(
                 title: "読回検証に失敗したため戻しました",
-                body: "書き込んだ内容と読み戻した内容が一致しなかったため、変更前の状態へ自動ロールバックしました。"
+                body: "【段階：読回検証】書き込んだ内容と読み戻した内容が一致しなかったため、変更前の状態へ自動ロールバックしました。「ログを全部コピー」で詳細をコピーできます。",
+                actionLabel: "ログを全部コピー",
+                action: { UIPasteboard.general.string = fullLogText() }
             )
-            Task { await loadState() }
+            await loadState()
             return
         }
+        appendLog("書き込み＋読回検証 成功")
         baseline = data
         working = data
         fileExists = true
