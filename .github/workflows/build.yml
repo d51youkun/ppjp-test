@@ -49,7 +49,7 @@ jobs:
         run: |
           TAG="erosion-ja-v${VER}"
           NOTES=$(cat <<NOTES
-          Erosion JA ${VER} (build 47)
+          Erosion JA ${VER}
 
           Misaka26 / Nugget 機能カタログを追加しました。機能対応表は README を参照してください。
           署名は KSign + khoindvn 企業証明書（「証明書 Bundle ID を使う」推奨）、最悪 AppNextStore。

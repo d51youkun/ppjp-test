@@ -76,6 +76,7 @@ struct MGCacheDataLayout: Codable, Equatable, Sendable {
     static let highLuminanceAODKey = "7brdL5xrEUWnlF9C0kdg5A"           // DeviceSupportsHighLuminanceAlwaysOnDisplay
     static let aodFlipbookKey = "aoJSd/MXk7M40NgXTM6x+g"                // DeviceSupportsAlwaysOnDisplayFlipbook
     static let carPlay2Key = "PR+xeEtTAiUN0R25+EYGfw"                   // DeviceSupportsCarPlay2
+    static let starkKey = "L+KOzmOzO5DiJUZl21QGVg"                      // StarkCapability (CarPlay)
     static let touchDelivery120HzKey = "2OK50OGmkXM1ospsh766WQ"         // TouchDelivery120Hz
     static let hearingAidEQKey = "SMgTCc2v9AU2ziIHRX8qww"               // hearingaid-audio-equalization
     static let hearingAidLEKey = "RyXm3yMC4ejlFvwlEI509w"               // hearingaid-low-energy-audio
@@ -133,6 +134,7 @@ struct MGCacheDataLayout: Codable, Equatable, Sendable {
         highLuminanceAODKey,
         aodFlipbookKey,
         carPlay2Key,
+        starkKey,
         touchDelivery120HzKey,
         hearingAidEQKey,
         hearingAidLEKey,
@@ -935,6 +937,8 @@ final class MGCacheDataCoordinator {
             return ("aod-flipbook-slot", L("[测试] AOD 低功耗翻页帧缓冲槽位 (AODFlipbook)"), L("true (0x01 · 已启用)"), L("false (0x00 · 默认关闭)"))
         case MGCacheDataLayout.carPlay2Key:
             return ("carplay2-slot", L("[测试] CarPlay Ultra 多屏车载槽位 (CarPlay2)"), L("true (0x01 · 已启用)"), L("false (0x00 · 默认关闭)"))
+        case MGCacheDataLayout.starkKey:
+            return ("carplay-stark-slot", "CarPlay スロット（StarkCapability）", "true（0x01・有効化）", "false（0x00・既定 OFF）")
         case MGCacheDataLayout.touchDelivery120HzKey:
             return ("touch-120hz-slot", L("[测试] 120Hz 触控投递槽位 (TouchDelivery120Hz)"), L("true (0x01 · 已启用)"), L("false (0x00 · 默认关闭)"))
         case MGCacheDataLayout.hearingAidEQKey:

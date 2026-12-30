@@ -431,6 +431,7 @@ struct FeatureCatalogView: View {
                         isOn: store.mgKeyBinding([MGKey.liquidGlassLowPower]))
             deviceNameRow
             spoofRow
+            carPlayRow
             regionRow
             unavailableRow("iPhone X ジェスチャ",
                            reason: "利用不可：iPhone SE 専用（画面サブタイプ 2436）です。iPad では非表示扱いとし、偽装は行いません")
@@ -484,18 +485,40 @@ struct FeatureCatalogView: View {
         VStack(alignment: .leading, spacing: 6) {
             Picker("機種偽装", selection: $spoofProductType) {
                 Text("純正のまま（\(ogProductType.isEmpty ? machineName() : ogProductType)）").tag(ogProductType)
+                Text("iPad Pro 11インチ（M5）iPad17,1").tag("iPad17,1")
+                Text("iPad Pro 11インチ（M5・セルラー）iPad17,2").tag("iPad17,2")
+                Text("iPad Pro 13インチ（M5）iPad17,3").tag("iPad17,3")
+                Text("iPad Pro 13インチ（M5・セルラー）iPad17,4").tag("iPad17,4")
                 Text("iPad Pro 11インチ（M4）iPad16,3").tag("iPad16,3")
                 Text("iPad Pro 11インチ（M4・セルラー）iPad16,4").tag("iPad16,4")
+                Text("iPad Pro 13インチ（M4）iPad16,5").tag("iPad16,5")
+                Text("iPad Pro 13インチ（M4・セルラー）iPad16,6").tag("iPad16,6")
                 Text("iPad Pro 11インチ（M2）iPad14,3").tag("iPad14,3")
                 Text("iPad Pro 11インチ（M2・セルラー）iPad14,4").tag("iPad14,4")
             }
             .disabled(!dangerUnlock)
             Text(dangerUnlock
-                 ? "警告：機種偽装は Face ID／Wi-Fi の破損や Siri AI の劣化を招く場合があります。M5（iPad17,1）より新しい偽装先は無く、ダウングレード偽装のみです。異常時はワンタップ復元かキャッシュ再構築で戻してください"
+                 ? "警告：機種偽装は Face ID／Wi-Fi の破損や Siri AI の劣化を招く場合があります。セルラー版（iPad17,2／17,4 等）に偽装してもモデムや eSIM は増えず、モバイル通信は使えません（表示だけ変わる場合があります）。13インチ偽装は画面まわりの不整合も起こり得ます。異常時はワンタップ復元かキャッシュ再構築で戻してください"
                  : "ガード中：Face ID／Wi-Fi 破損の危険があるため、下の「危険項目の解錠」を ON にした場合のみ変更できます")
                 .font(.caption)
                 .foregroundStyle(.orange)
         }
+    }
+
+    private var carPlayRow: some View {
+        let rules = [
+            MGSlotRule(key: MGKey.stark, targetValue: true),
+            MGSlotRule(key: MGKey.carPlay2, targetValue: true)
+        ]
+        let canModify = store.canModifySlotRules(rules)
+        return PlainToggle(
+            "CarPlay の強制有効化（実験）",
+            subtitle: canModify
+                ? "StarkCapability と CarPlay2 スロットを有効化します。iPad は純正では CarPlay 非対応で、設定に CarPlay が出るか・車載機と繋がるかは実機未確認です。DeviceSupportsCarIntegration は上書き不可のため、ここだけでは通らない可能性があります。反映には冷再起動（電源オフ→オン）が必要です"
+                : "利用不可：このシステムでは CarPlay 対象スロットを解決できませんでした",
+            isOn: store.mgSlotRulesBinding(rules)
+        )
+        .disabled(!canModify)
     }
 
     private var regionRow: some View {
@@ -523,8 +546,8 @@ struct FeatureCatalogView: View {
                                  "既成パッケージの適用と記述子管理。動画からの新規生成は行いません")
             }
             NavigationLink(destination: StatusBarEditorView()) {
-                catalogLinkLabel("ステータスバー編集",
-                                 "キャリア名・時刻・日付・電池詳細・アイコン表示などを編集します")
+                catalogLinkLabel("ステータスバー編集（VPN 非表示・電波強度）",
+                                 "VPN アイコン非表示、Wi-Fi／セルラー電波の本数・数値表示、キャリア名・時刻・電池詳細などを編集します")
             }
             NavigationLink(destination: GlobalPreferencesView()) {
                 catalogLinkLabel("SpringBoard／内部オプション・Liquid Glass・Metal HUD",

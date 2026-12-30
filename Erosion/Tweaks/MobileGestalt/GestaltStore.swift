@@ -274,6 +274,7 @@ enum MGKey {
     static let highLuminanceAOD = "7brdL5xrEUWnlF9C0kdg5A"
     static let aodFlipbook = "aoJSd/MXk7M40NgXTM6x+g"
     static let carPlay2 = "PR+xeEtTAiUN0R25+EYGfw"
+    static let stark = "L+KOzmOzO5DiJUZl21QGVg" // StarkCapability (CarPlay)
     static let touchDelivery120Hz = "2OK50OGmkXM1ospsh766WQ"
     static let hearingAidEQ = "SMgTCc2v9AU2ziIHRX8qww"
     static let hearingAidLE = "RyXm3yMC4ejlFvwlEI509w"
@@ -305,6 +306,7 @@ enum MGKey {
         highLuminanceAOD,
         aodFlipbook,
         carPlay2,
+        stark,
         touchDelivery120Hz,
         hearingAidEQ,
         hearingAidLE,

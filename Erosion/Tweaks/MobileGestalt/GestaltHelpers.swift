@@ -155,6 +155,7 @@ func mgKeyDisplayName(_ key: String) -> String {
         MGKey.highLuminanceAOD: L("[测试] 户外高亮全天候显示"),
         MGKey.aodFlipbook: L("[测试] AOD 低功耗翻页帧缓冲"),
         MGKey.carPlay2: L("[测试] CarPlay Ultra 新一代车载"),
+        MGKey.stark: "CarPlay 強制有効化（StarkCapability）",
         MGKey.touchDelivery120Hz: L("[测试] 120Hz 触控采样投递"),
         MGKey.hearingAidEQ: L("[测试] 临床助听器音频均衡"),
         MGKey.hearingAidLE: L("[测试] 助听器低功耗音频"),

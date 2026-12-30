@@ -6,6 +6,8 @@ Erosion-CN（Kianuni/Erosion-CN、GPL-3.0）の日本語ローカライズ版フ
 - 署名経路の互換性改善: 企業証明書（KSign / ESign 等）で App Group が剥がれた場合の
   hotd0g フォールバック、無料 Apple ID 署名（group.&lt;bundleID&gt;.&lt;TeamID&gt; 形式）への追随
 - 1.1.0 で Misaka26 / Nugget の機能カタログを追加（下表）
+- 1.1.1 でステータスバーのクイック操作（VPN アイコン非表示・電波強度）、
+  機種偽装先に iPad Pro M5 全モデル（セルラー含む）、CarPlay 強制有効化（実験）を追加
 
 上流: https://github.com/Kianuni/Erosion-CN
 ライセンス: GPL-3.0（LICENSE 参照）
@@ -88,7 +90,7 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | 機能名 | 分類 | 実装方法 | 実機確認 |
 |---|---|---|---|
 | PosterBoard（アニメーション壁紙・記述子） | 2 | 既存の PosterBoard 画面（.tendies 適用、記述子管理、リセット）。動画からの新規生成は行わない | 要 |
-| ステータスバー編集 | 2 | `statusBarOverrides` 構造体を自前定義して編集。キャリア名・時刻・日付・電池詳細・数値・アイコン表示。バックアップ・差分・ロールバック付き | 要 |
+| ステータスバー編集 | 2 | `statusBarOverrides` 構造体を自前定義して編集。クイック操作（VPN アイコン非表示、Wi-Fi／セルラー電波の本数・dBm 数値表示）＋キャリア名・時刻・日付・電池詳細・アイコン表示。表示だけの上書きで実際の接続・電波は変わらない。バックアップ・差分・ロールバック付き | 要 |
 | SpringBoard オプション | 2/3 | 到達可能な全体設定で代替できる項目は実装。Managed Preferences 専用分は利用不可と理由表示 | 要 |
 | 内部オプション | 2/3 | Metal HUD・診断系など到達可能な項目は実装。Managed Preferences 専用分は利用不可と理由表示。強制 RTL 等の危険項目は提供しない | 要 |
 | Liquid Glass 無効化 | 2/3 | 全体設定の細部トグル＋低電力描画で代替。Feature Flags 分は利用不可と理由表示 | 要 |
@@ -110,14 +112,15 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | EU Enabler | 3 | `/var/db/os_eligibility` と MobileAsset 配下が必要で認可範囲外。日本版では地域偽装ガードにも抵触 | 不要 |
 | Feature Flags | 3 | `/var/preferences/FeatureFlags` が必要で認可範囲外 | 不要 |
 | AI Enabler | 1/3 | Gestalt フラグ部分は分類1。eligibility 部分は `/var/db/eligibilityd` が必要で利用不可。M5 は純正対応 | 要 |
-| 機種偽装 | 1 | ProductType ピッカー。危険項目解錠時のみ、Face ID / Wi-Fi 破損警告付き。M5 より新しい偽装先は無い | 要 |
+| 機種偽装 | 1 | ProductType ピッカー（iPad Pro M5 11/13インチ Wi-Fi／セルラー iPad17,1〜17,4、M4、M2）。危険項目解錠時のみ、Face ID / Wi-Fi 破損警告付き。セルラー偽装でもモデム／eSIM は増えずモバイル通信は使えない | 要 |
+| CarPlay 強制有効化（追加要望） | 1（実験） | StarkCapability `L+KOzmOzO5DiJUZl21QGVg`＋DeviceSupportsCarPlay2 スロットを有効化。iPad は純正非対応で、設定表示・車載機接続は実機未確認。DeviceSupportsCarIntegration は上書き不可 | 要 |
 | テンプレート（カスタム操作・ファイル編集） | 2 | プリセット適用＋JSON テンプレート取り込み（対象は到達可能な plist のみ、値型検証、差分プレビュー、バックアップ、ロールバック）。partial restore 形式は受け付けない | 要 |
 
 ## ビルド
 
 GitHub Actions（xcode-27）で未署名 IPA をビルドし、Release に添付します。
 artifact に大きな IPA は保存しません。バージョンはセマンティックバージョニングで、
-IPA 内部バージョンと表示を一致させます（1.1.0 / build 47）。
+IPA 内部バージョンと表示を一致させます（1.1.1 / build 48）。
 
 日本語文字列は、既存画面の xcstrings / JaStrings 欠落 0 件を検証し、
 新規画面は日本語リテラルで書いて表示に英語・中国語が残らない形にしています。

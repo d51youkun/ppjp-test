@@ -160,6 +160,27 @@ struct StatusBarEditorView: View {
             }
 
             Section {
+                Toggle("VPN アイコンを非表示", isOn: Binding(
+                    get: { itemOverrideValue(29, in: working) && !itemEnabledValue(29, in: working) },
+                    set: { hide in
+                        setItemOverride(29, hide, in: &working)
+                        if hide { setItemEnabled(29, false, in: &working) }
+                    }
+                ))
+                .disabled(!isWritable)
+                overrideIntRow(title: "電波強度（Wi-Fi の本数）", bit: SBOverrideBit.wifiBars,
+                               offset: SBLayout.wifiBars, range: 0...3)
+                overrideIntRow(title: "電波強度（セルラーの本数）", bit: SBOverrideBit.gsmBars,
+                               offset: SBLayout.gsmBars, range: 0...4)
+                rawSignalRow(title: "Wi-Fi 電波を数値（dBm）表示", bit: SBOverrideBit.displayRawWifi, rawBit: 1)
+                rawSignalRow(title: "セルラー電波を数値（dBm）表示", bit: SBOverrideBit.displayRawGSM, rawBit: 0)
+            } header: {
+                HeaderLabel("クイック操作（VPN・電波）", symbol: "antenna.radiowaves.left.and.right")
+            } footer: {
+                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。Wi-Fi モデルではセルラー表示は出ない場合があります。反映には Respring が必要で、右上の「適用」から差分を確認して書き込みます。")
+            }
+
+            Section {
                 overrideTextRow(title: "キャリア名", bit: SBOverrideBit.serviceString,
                                 offset: SBLayout.serviceString, capacity: 100)
                 overrideTextRow(title: "第2キャリア名", bit: SBOverrideBit.secondaryServiceString,
