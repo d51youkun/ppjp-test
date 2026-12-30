@@ -158,7 +158,7 @@ struct StorageAnalysisView: View {
             await MainActor.run {
                 entries = sorted
                 duplicates = dupGroups.sorted { ($0.first?.size ?? 0) > ($1.first?.size ?? 0) }
-                status = "\(sorted.count)件 ・ 合計 \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))"
+                status = "\(sorted.count)件 ・ 合計 \(ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file))"
                 scanning = false
                 completion?()
             }
@@ -412,7 +412,7 @@ struct DiagnosticsPlusView: View {
             forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]),
            let available = values.volumeAvailableCapacityForImportantUsage,
            let total = values.volumeTotalCapacity {
-            diskText = "\(ByteCountFormatter.string(fromByteCount: available, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))"
+            diskText = "\(ByteCountFormatter.string(fromByteCount: available, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file))"
         }
     }
 }
