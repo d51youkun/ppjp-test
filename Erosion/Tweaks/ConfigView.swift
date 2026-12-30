@@ -43,6 +43,10 @@ struct ConfigView: View {
     @State private var orgName = ""
     @State private var hasAccess = false
     @State private var auditState: CloudConfigAuditState = .clean
+    @AppStorage("catalogDangerUnlock") private var dangerUnlock = false
+    @State private var showSupConfirm1 = false
+    @State private var showSupConfirm2 = false
+    @State private var supStatus = ""
     
     var body: some View {
         List {
@@ -140,8 +144,58 @@ struct ConfigView: View {
                 }
                 
                 Section {
-                    PlainToggle(Bi("开启监管模式", "Supervision Mode"), subtitle: Bi("个人设备已禁用，防止激活死循环", "Disabled on retail devices to prevent Setup loop"), infoType: .warning, infoTitle: L("监管模式保护说明"), infoMessage: CNMsg.supWarning, isOn: $supervised)
-                        .disabled(true)
+                    // Gestalt+: 監視モード切替（Regitela系）。危険項目解錠＋二重確認の奥。
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("監視モード（Supervised）")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Text(supervised ? "ON" : "OFF")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(supervised ? .orange : .secondary)
+                        }
+                        Text("個人用端末で IsSupervised=true を書くと、アクティベーション／セットアップ画面の無限ループ（403）に陥る危険があります。MDM管理下の端末では無効です。変更前の状態をバックアップし、復元導線を用意したうえで、二重確認を経た場合のみ書き込みます。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if case .genuineMDM = auditState {
+                            Text("MDM管理下のため変更できません。")
+                                .font(.caption).foregroundStyle(.orange)
+                        } else if !dangerUnlock {
+                            Text("危険項目の解錠がOFFのため変更できません（機能カタログ画面で解錠）。")
+                                .font(.caption).foregroundStyle(.orange)
+                        } else {
+                            TextField("組織名（任意）", text: $orgName)
+                                .font(.subheadline)
+                            HStack(spacing: 8) {
+                                Button(supervised ? "監視モードをOFFにする" : "監視モードをONにする",
+                                       role: supervised ? nil : .destructive) {
+                                    showSupConfirm1 = true
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!hasAccess)
+                                Button("変更前の状態へ復元") { restorePreSupervision() }
+                                    .buttonStyle(.bordered)
+                                    .disabled(!hasAccess)
+                            }
+                        }
+                        if !supStatus.isEmpty {
+                            Text(supStatus).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .alert("監視モードを変更しますか？（1/2）", isPresented: $showSupConfirm1) {
+                        Button("キャンセル", role: .cancel) {}
+                        Button("危険を理解した", role: .destructive) { showSupConfirm2 = true }
+                    } message: {
+                        Text("アクティベーション無限ループに陥り、復元が必要になる可能性があります。完全バックアップがあることを確認してください。")
+                    }
+                    .alert("本当に実行しますか？（2/2）", isPresented: $showSupConfirm2) {
+                        Button("キャンセル", role: .cancel) {}
+                        Button("実行する", role: .destructive) { applySupervision(!supervised) }
+                    } message: {
+                        Text(supervised
+                             ? "IsSupervised を false に書き換えます。反映には設定アプリの終了または再起動が必要です。"
+                             : "IsSupervised を true に書き換えます。反映には設定アプリの終了または再起動が必要です。")
+                    }
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -184,7 +238,7 @@ struct ConfigView: View {
                     HeaderLabel(Bi("监管状态", "Supervision"), symbol: "eye")
                 }
             }
-            .navigationTitle("系统配置与监管")
+            .navigationTitle("システム設定と監視モード")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -317,6 +371,83 @@ struct ConfigView: View {
             supervised = false
             orgName = ""
             auditState = .clean
+        }
+    }
+
+
+    private var preSupervisionBackupURL: URL {
+        URL.documentsDirectory.appendingPathComponent("PreSupervisionCloudConfigurationDetails.plist")
+    }
+
+    private func applySupervision(_ enable: Bool) {
+        if case .genuineMDM = auditState {
+            supStatus = "MDM管理下のため変更できません。"
+            return
+        }
+        do {
+            // 変更前スナップショット（初回のみ上書きしない）
+            if !fm.fileExists(atPath: preSupervisionBackupURL.path) {
+                if fm.fileExists(atPath: CNURL.cloudConfig.path) {
+                    try fm.copyItem(at: CNURL.cloudConfig, to: preSupervisionBackupURL)
+                    UserDefaults.standard.set(true, forKey: "gestaltplus_pre_supervision_existed")
+                } else {
+                    UserDefaults.standard.set(false, forKey: "gestaltplus_pre_supervision_existed")
+                }
+                mgExcludeFromCloudBackup(preSupervisionBackupURL)
+            }
+            let dict = NSMutableDictionary(dictionary: ccCurrentDict)
+            dict["IsSupervised"] = enable
+            let trimmedOrg = orgName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedOrg.isEmpty {
+                dict.removeObject(forKey: "OrganizationName")
+            } else {
+                dict["OrganizationName"] = trimmedOrg
+            }
+            let data = try PropertyListSerialization.data(fromPropertyList: dict, format: .binary, options: 0)
+            try fm.createDirectory(at: FSURL.configProfiles, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: CNURL.cloudConfig.path) {
+                let res = writeFileAtomically(data, to: CNURL.cloudConfig)
+                if !res.0 { throw res.1 }
+            } else {
+                try data.write(to: CNURL.cloudConfig, options: .atomic)
+            }
+            // 読回検証、失敗時はロールバック
+            let readback = NSDictionary(contentsOf: CNURL.cloudConfig)
+            guard (readback?["IsSupervised"] as? Bool) == enable else {
+                restorePreSupervision()
+                supStatus = "読回検証に失敗したため、変更前の状態へ戻しました。"
+                return
+            }
+            Haptic.shared.play(.soft)
+            loadData()
+            supStatus = enable
+                ? "監視モードをONにしました。設定アプリを終了するか再起動して反映を確認してください。異常時は「変更前の状態へ復元」を使ってください。"
+                : "監視モードをOFFにしました。設定アプリを終了するか再起動して反映を確認してください。"
+        } catch {
+            supStatus = "書き込み失敗: \(error.localizedDescription)"
+        }
+    }
+
+    private func restorePreSupervision() {
+        do {
+            let existed = UserDefaults.standard.bool(forKey: "gestaltplus_pre_supervision_existed")
+            if existed, fm.fileExists(atPath: preSupervisionBackupURL.path) {
+                let data = try Data(contentsOf: preSupervisionBackupURL)
+                if fm.fileExists(atPath: CNURL.cloudConfig.path) {
+                    let res = writeFileAtomically(data, to: CNURL.cloudConfig)
+                    if !res.0 { throw res.1 }
+                } else {
+                    try data.write(to: CNURL.cloudConfig, options: .atomic)
+                }
+            } else if fm.fileExists(atPath: CNURL.cloudConfig.path),
+                      let current = NSDictionary(contentsOf: CNURL.cloudConfig),
+                      !Self.isGenuineMDMCloudConfig(current) {
+                try fm.removeItem(at: CNURL.cloudConfig)
+            }
+            loadData()
+            supStatus = "変更前の状態へ復元しました。設定アプリを終了するか再起動してください。"
+        } catch {
+            supStatus = "復元失敗: \(error.localizedDescription)"
         }
     }
 

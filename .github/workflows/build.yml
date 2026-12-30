@@ -21,10 +21,10 @@ jobs:
           chmod +x ipabuild.sh
           set -o pipefail
           ./ipabuild.sh 2>&1 | tee build.log
-          ls -lh Erosion_*.ipa
+          ls -lh GestaltPlus_*.ipa
       - name: Verify IPA
         run: |
-          IPA=$(ls Erosion_*.ipa | head -1)
+          IPA=$(ls GestaltPlus_*.ipa | head -1)
           echo "IPA=$IPA" >> "$GITHUB_ENV"
           rm -rf /tmp/ipa-check && mkdir -p /tmp/ipa-check
           unzip -q "$IPA" -d /tmp/ipa-check
@@ -36,22 +36,26 @@ jobs:
           ls "$APP" | grep -E '^(ja|en|zh-Hans)\.lproj$' || true
           test -f "$APP/ja.lproj/Localizable.strings"
           test -f "$APP/JaStrings.json"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist"
+          ls "$APP" | grep -i 'AppIcon' || true
+          strings "$APP/Erosion" | grep -c 'Gestalt+' || true
+          strings "$APP/Erosion" | grep -m1 '集大成ツール' || true
           codesign -d --entitlements :- "$APP" 2>/dev/null | head -20 || true
           shasum -a 256 "$IPA"
           ls -l "$IPA"
           VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
           echo "VER=$VER" >> "$GITHUB_ENV"
-          test "$IPA" = "Erosion_v${VER}_JA.ipa"
+          test "$IPA" = "GestaltPlus_v${VER}.ipa"
 
       - name: Publish Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="erosion-ja-v${VER}"
+          TAG="gestalt-plus-v${VER}"
           NOTES=$(cat <<NOTES
-          Erosion JA ${VER}
+          Gestalt+ ${VER}
 
-          Misaka26 / Nugget 機能カタログを追加しました。機能対応表は README を参照してください。
+          対応明記＋コード公開の MobileGestalt 系ツール全部の集大成。新アイコン・iPad向け2ペインUI・壁紙カタログ・容量分析・Tweakプロファイル・監視モード切替（危険解錠制）を追加。機能対応表は README を参照してください。
           署名は KSign + khoindvn 企業証明書（「証明書 Bundle ID を使う」推奨）、最悪 AppNextStore。
           実機未確認項目は README の実機確認欄を参照してください。
           NOTES
@@ -59,7 +63,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$IPA" --clobber
           else
-            gh release create "$TAG" "$IPA" --title "Erosion JA ${VER}" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release create "$TAG" "$IPA" --title "Gestalt+ ${VER}" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
           gh release view "$TAG" --json url --jq .url | tee release.log
 
@@ -69,7 +73,7 @@ jobs:
           grep DOWNLOAD_URL upload.log
       - name: Summary
         run: |
-          echo "## Erosion JA" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Gestalt+" >> "$GITHUB_STEP_SUMMARY"
           grep DOWNLOAD_URL upload.log >> "$GITHUB_STEP_SUMMARY" || true
           cat release.log >> "$GITHUB_STEP_SUMMARY" || true
           ls -lh "$IPA" >> "$GITHUB_STEP_SUMMARY"

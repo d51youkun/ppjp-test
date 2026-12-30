@@ -1,0 +1,337 @@
+//
+//  GestaltPlusHomeView.swift
+//  Gestalt+ 2.0.0 — iPad向けホーム（ダッシュボード＋機能検索＋カテゴリ）
+//
+
+import SwiftUI
+
+enum GestaltPlusDestination: String, CaseIterable, Identifiable {
+    case gestalt, catalog, statusBar, posterBoard, wallpaperCatalog, keypad
+    case ringtones, liquidGlass, appBackup, cacheCleaner, adBlocker
+    case containerTemplate, config, operations, worseQuery, files
+    case aiDiag, power, crash, appGroup, voiceMemos, tools, credits, log, launchAudio
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .gestalt: return "MobileGestalt 編集"
+        case .catalog: return "Misaka26／Nugget 機能カタログ"
+        case .statusBar: return "ステータスバー編集"
+        case .posterBoard: return "ロック画面壁紙（.tendies）"
+        case .wallpaperCatalog: return "オンライン壁紙カタログ"
+        case .keypad: return "ダイヤラー美化"
+        case .ringtones: return "着信音とホーム画面レイアウト"
+        case .liquidGlass: return "Liquid Glass と Metal HUD"
+        case .appBackup: return "アプリデータのバックアップ／復元"
+        case .cacheCleaner: return "キャッシュ掃除"
+        case .adBlocker: return "起動広告キャッシュの固定"
+        case .containerTemplate: return "コンテナ系テンプレート"
+        case .config: return "システム設定と監視モード"
+        case .operations: return "任意ファイル置換"
+        case .worseQuery: return "worse_query 生ツール"
+        case .files: return "ファイルブラウザ"
+        case .aiDiag: return "Apple Intelligence 診断"
+        case .power: return "バッテリーと温度"
+        case .crash: return "クラッシュ／Jetsam ログ"
+        case .appGroup: return "App Group ハブ"
+        case .voiceMemos: return "ボイスメモと AI モデル確認"
+        case .tools: return "集大成ツール（容量・ハッシュ・プロファイル等）"
+        case .credits: return "出典とライセンス"
+        case .log: return "実行ログ"
+        case .launchAudio: return "起動画像とアプリ音"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .gestalt: return "プリセット・キー編集・差分プレビュー・復元"
+        case .catalog: return "地域15か国・機種偽装・CarPlay等（危険項目は解錠制）"
+        case .statusBar: return "キャリア名・時刻・電波表示などの上書き"
+        case .posterBoard: return "PosterBoard 壁紙の適用とリセット"
+        case .wallpaperCatalog: return "Terrain系カタログから .tendies を取得"
+        case .keypad: return "電話キーパッドのテーマ（iPadでは実効なし）"
+        case .ringtones: return "純正着信音への直接書き込みと配置スナップショット"
+        case .liquidGlass: return "描画まわりの全体設定とフレームレート表示"
+        case .appBackup: return "IconTweak／Apps Manager形式の復元も対応"
+        case .cacheCleaner: return "コンテナ内キャッシュの走査と削除"
+        case .adBlocker: return "広告キャッシュを読み取り専用に固定"
+        case .containerTemplate: return "到達可能な plist へのテンプレート適用"
+        case .config: return "ロック画面文字・銘牌・監視モード（危険）"
+        case .operations: return "到達範囲内のファイル置換"
+        case .worseQuery: return "認可の取得・保持・解放とフォルダ一覧"
+        case .files: return "コンテナ横断ブラウザ、plist／16進／SQLite／Mach-O"
+        case .aiDiag: return "地域・資格まわりの読み取り診断"
+        case .power: return "電池・温度・電力の統計"
+        case .crash: return "診断ログの閲覧"
+        case .appGroup: return "共有グループの分流ルール書き出し"
+        case .voiceMemos: return "録音の取り出しとモデル状態"
+        case .tools: return "容量分析・重複検出・PureKFD閲覧・診断ほか"
+        case .credits: return "取り込んだ全ツールの出典表記"
+        case .log: return "起動時と各操作のログ"
+        case .launchAudio: return "アプリの起動画像・通知音を差し替え（原本バックアップ付き）"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .gestalt: return "slider.horizontal.3"
+        case .catalog: return "square.grid.2x2"
+        case .statusBar: return "antenna.radiowaves.left.and.right"
+        case .posterBoard: return "photo.on.rectangle.angled"
+        case .wallpaperCatalog: return "icloud.and.arrow.down"
+        case .keypad: return "circle.grid.3x3"
+        case .ringtones: return "bell.badge"
+        case .liquidGlass: return "drop"
+        case .appBackup: return "externaldrive.badge.timemachine"
+        case .cacheCleaner: return "trash"
+        case .adBlocker: return "hand.raised"
+        case .containerTemplate: return "doc.on.doc"
+        case .config: return "gearshape.2"
+        case .operations: return "arrow.left.arrow.right"
+        case .worseQuery: return "key"
+        case .files: return "folder"
+        case .aiDiag: return "sparkles"
+        case .power: return "battery.75percent"
+        case .crash: return "exclamationmark.triangle"
+        case .appGroup: return "person.2"
+        case .voiceMemos: return "waveform"
+        case .tools: return "wrench.and.screwdriver"
+        case .credits: return "text.book.closed"
+        case .log: return "apple.terminal"
+        case .launchAudio: return "play.rectangle"
+        }
+    }
+
+    var category: String {
+        switch self {
+        case .gestalt, .catalog, .statusBar, .config, .containerTemplate, .operations, .worseQuery:
+            return "システム"
+        case .posterBoard, .wallpaperCatalog, .keypad, .ringtones, .liquidGlass, .launchAudio:
+            return "外観"
+        case .appBackup, .cacheCleaner, .adBlocker, .files, .tools:
+            return "ファイルと容量"
+        case .aiDiag, .power, .crash, .appGroup, .voiceMemos, .log, .credits:
+            return "診断と情報"
+        }
+    }
+
+    @ViewBuilder var view: some View {
+        switch self {
+        case .gestalt: GestaltView()
+        case .catalog: FeatureCatalogView()
+        case .statusBar: StatusBarEditorView()
+        case .posterBoard: PosterBoardView()
+        case .wallpaperCatalog: WallpaperCatalogView()
+        case .keypad: KeypadView()
+        case .ringtones: MediaAndSpringBoardView()
+        case .liquidGlass: GlobalPreferencesView()
+        case .appBackup: AppDataBackupView()
+        case .cacheCleaner: CacheCleanerView()
+        case .adBlocker: AdCacheBlockerView()
+        case .containerTemplate: ContainerTemplateView()
+        case .config: ConfigView()
+        case .operations: OperationsView()
+        case .worseQuery: WorseQueryAdvancedView()
+        case .files: FMRootView()
+        case .aiDiag: AppleIntelligenceDiagView()
+        case .power: PowerTelemetryView()
+        case .crash: CrashDiagnosticsView()
+        case .appGroup: AppGroupHubView()
+        case .voiceMemos: VoiceMemosAIView()
+        case .tools: GestaltPlusToolsView()
+        case .credits: GestaltPlusCreditsView()
+        case .log: ContentView()
+        case .launchAudio: LaunchAudioView()
+        }
+    }
+}
+
+struct GestaltPlusHomeView: View {
+    @State private var searchText = ""
+    @State private var showSettings = false
+    @EnvironmentObject var mgr: ErosionManager
+
+    private var filtered: [GestaltPlusDestination] {
+        let all = GestaltPlusDestination.allCases
+        guard !searchText.isEmpty else { return all }
+        return all.filter {
+            $0.title.localizedCaseInsensitiveContains(searchText)
+                || $0.subtitle.localizedCaseInsensitiveContains(searchText)
+                || $0.category.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    private var categories: [String] {
+        var seen: [String] = []
+        for item in filtered where !seen.contains(item.category) { seen.append(item.category) }
+        return seen
+    }
+
+    var body: some View {
+        List {
+            Section {
+                dashboard
+            } header: {
+                Text("端末の状態")
+            } footer: {
+                Text("Gestalt+ \(AppInfo.appVersion)（build \(AppInfo.appBuild)）— Erosion日本語版の集大成。Bundle IDとバックアップは引き継ぎます。")
+            }
+
+            Section {
+                HStack(spacing: 12) {
+                    Button {
+                        mgr.shouldRespring = true
+                    } label: {
+                        Label("再スプリング", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    NavigationLink(destination: GestaltView()) {
+                        Label("純正へ復元", systemImage: "arrow.counterclockwise.shield")
+                    }
+                    .buttonStyle(.bordered)
+                }
+            } header: {
+                Text("クイック操作")
+            }
+
+            ForEach(categories, id: \.self) { category in
+                Section(category) {
+                    ForEach(filtered.filter { $0.category == category }) { item in
+                        NavigationLink(destination: item.view) {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                    Text(item.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: item.symbol)
+                                    .foregroundStyle(.blue)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Gestalt+")
+        .searchable(text: $searchText, prompt: "機能を検索")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showSettings = true
+                } label: {
+                    Label("設定", systemImage: "gear").labelStyle(.iconOnly)
+                }
+            }
+        }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+    }
+
+    private var backupExists: Bool {
+        FileManager.default.fileExists(
+            atPath: URL.documentsDirectory.appendingPathComponent("OriginalGestalt.plist").path)
+    }
+
+    private var dashboard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                Image(systemName: "ipad")
+                    .font(.system(size: 40))
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(UIDevice.current.name)")
+                        .font(.headline)
+                    Text("\(machineName()) ・ \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)（\(buildNumber())）")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            Divider()
+            statusRow(
+                title: "アクセス経路",
+                value: isSplorkRouteActive() ? "Splork（hotd0g）" : "worse_query",
+                ok: true)
+            statusRow(
+                title: "App Group",
+                value: group.isEmpty ? "なし（署名で剥がれた可能性）" : group,
+                ok: !group.isEmpty)
+            statusRow(
+                title: "純正バックアップ",
+                value: backupExists ? "保管済み（OriginalGestalt.plist）" : "未採取（初回書き込み前に採取されます）",
+                ok: backupExists)
+            statusRow(
+                title: "書き込み可否",
+                value: isIOS27_3Beta1()
+                    ? "27.3 Beta 1：worse_query 有効（最終対応ビルド）"
+                    : (isSplorkRouteActive() ? "Splork経路で到達範囲のみ" : "到達範囲のみ"),
+                ok: true)
+            if isRunningInLiveContainer() {
+                Label("LiveContainer内で実行中。認可に失敗する場合は独立インストールを推奨します。",
+                      systemImage: "shippingbox")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func statusRow(title: String, value: String, ok: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(ok ? .green : .orange)
+            Text(title).font(.subheadline)
+            Spacer()
+            Text(value)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+struct GestaltPlusCreditsView: View {
+    private let credits: [(String, String, String)] = [
+        ("Erosion 本家", "jailbreakdotparty", "GPL-3.0"),
+        ("Erosion-CN", "Kianuni", "GPL-3.0（土台）"),
+        ("GestaltX", "huami1314 / huamidev", "GPL-3.0"),
+        ("GestaltEdit", "frs0n", "GPL-3.0"),
+        ("WorstGestalt", "GoldensHQ", "公開ソース（仕様参照）"),
+        ("Terrain", "nxtcoreee3", "ライセンス不明のため仕様参照のみ"),
+        ("M7C10", "iOSVNNews", "GPL-3.0"),
+        ("Regitela", "ichitaso", "GPL-3.0"),
+        ("WQFiles", "kolbicz", "GPL-3.0"),
+        ("Cardboard", "olaffx", "GPL-3.0"),
+        ("worse_query", "forcequitOS", "GPL-3.0"),
+        ("hotd0g / Splork", "lostfnm / huami1314", "GPL-3.0"),
+        ("Misaka26", "straight-tamago", "ソース非公開のため仕様参照のみ"),
+        ("Nugget", "leminlimez", "AGPL-3.0 のため仕様参照のみ"),
+    ]
+
+    var body: some View {
+        List {
+            Section {
+                Text("Gestalt+ は、iPadOS 27.3 Beta 1 に対応明記がありコードが公開されている MobileGestalt 系ツールの機能を集めた集大成です。GPL系は出典明記のうえ取り込み、AGPL・閉源・ライセンス不明のものはコードを写さず仕様参照で自前実装しています。")
+                    .font(.subheadline)
+            }
+            Section("出典") {
+                ForEach(credits, id: \.0) { credit in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(credit.0).font(.headline)
+                        Text("\(credit.1) ・ \(credit.2)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section {
+                Text("WorkTweaks は中核コード非公開のため対象外。KAMUI・Gester は 27.3 Beta 1 未対応、mond・Nugget・Misaka26 は対応外のため、機能カタログの仕様参照分だけを維持しています。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("出典とライセンス")
+    }
+}

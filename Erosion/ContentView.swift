@@ -82,7 +82,7 @@ struct ContentView: View {
                     Text(Bi("恢复出厂参数将还原原厂备份，并一并清除锁屏文字、铭牌与拨号盘修改。", "Restores factory MobileGestalt backup and clears lock-screen text, asset tag, and keypad themes."))
                 }
             }
-            .navigationTitle("Erosion")
+            .navigationTitle("実行ログ")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {

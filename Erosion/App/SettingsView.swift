@@ -73,11 +73,18 @@ struct SettingsView: View {
                     LinkCreditCell(name: "kolbicz — WQFiles", description: "LaunchServices CSStore2 (bdsl) 容器快速映射与跨容器只读遥测架构设计参考", url: "https://github.com/kolbicz/WQFiles")
                     LinkCreditCell(name: "KirbySD", description: "MobileGestalt CacheData 布尔槽位偏移研究思路分享", url: "https://www.v2ex.com/t/1246550")
                     LinkCreditCell(name: "PoomSmart — MGKeys", description: "MobileGestalt 混淆键值映射表维护与整理", url: "https://github.com/PoomSmart/MGKeys")
+                    LinkCreditCell(name: "Gestalt+ 集大成の出典", description: "Erosion／Erosion-CN／GestaltX／GestaltEdit／WorstGestalt／Terrain／M7C10／Regitela／WQFiles／Cardboard の機能を集約。GPL系は出典明記、AGPL・閉源・不明は仕様参照で自前実装", url: "https://github.com/Kianuni/Erosion-CN")
+                    LinkCreditCell(name: "ichitaso — Regitela", description: "GPL-3.0。ビューア・解凍・外部復元・地域・監視モードの仕様参照", url: "https://github.com/ichitaso/Regitela")
+                    LinkCreditCell(name: "frs0n — GestaltEdit", description: "GPL-3.0。プリセットとフィールド編集の仕様参照", url: "https://github.com/frs0n/GestaltEdit")
+                    LinkCreditCell(name: "GoldensHQ — WorstGestalt", description: "プリセット構成の仕様参照", url: "https://github.com/GoldensHQ/worstgestalt")
+                    LinkCreditCell(name: "iOSVNNews — M7C10", description: "GPL-3.0。コンテナツールキットと診断の仕様参照", url: "https://github.com/iOSVNNews/M7C10")
+                    LinkCreditCell(name: "olaffx — Cardboard", description: "GPL-3.0。容量分析・プロファイル・PureKFD閲覧の仕様参照", url: "https://github.com/olaffx/Cardboard")
+                    LinkCreditCell(name: "nxtcoreee3 — Terrain", description: "壁紙カタログ統合の仕様参照（ライセンス不明のためコード流用なし）", url: "https://www.nxtcoreee3.online/terrain.html")
                 } header: {
                     HeaderLabel("致谢与开源参考", symbol: "star")
                 }
             }
-            .navigationTitle("设置")
+            .navigationTitle("設定")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {

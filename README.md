@@ -1,6 +1,10 @@
-# Erosion JA
+# Gestalt+（ゲシュタルトプラス）
 
-Erosion-CN（Kianuni/Erosion-CN、GPL-3.0）の日本語ローカライズ版フォークです。
+iPadOS 27.3 Beta 1 に対応明記がありコードが公開されている MobileGestalt 系ツール
+（Erosion 本家／Erosion-CN／GestaltX／GestaltEdit／WorstGestalt／Terrain／M7C10／
+Regitela／WQFiles／Cardboard）の機能を全部集めた集大成です。
+土台は Erosion-CN（Kianuni/Erosion-CN、GPL-3.0）の日本語ローカライズ版で、
+Bundle ID・App Group・純正バックアップは引き継ぎます（上書きインストール可）。
 
 - UI 全体を日本語化（既定言語: 日本語、設定で簡体字中国語 / English / システム追随へ切替可）
 - 署名経路の互換性改善: 企業証明書（KSign / ESign 等）で App Group が剥がれた場合の
@@ -12,6 +16,11 @@ Erosion-CN（Kianuni/Erosion-CN、GPL-3.0）の日本語ローカライズ版フ
   アーカイブ解凍（tar / gz / bz2 / xz / deb / tgz、システム libarchive）、
   外部形式バックアップ復元（IconTweak2 / Apps Manager / IconTweak フォルダ）、
   地域15か国選択、worse_query 生ツールを追加
+- 2.0.0「Gestalt+」で集大成化: 新アイコン、iPad向け2ペインUI（サイドバー＋詳細）、
+  ホームの端末状態ダッシュボード＋機能検索、オンライン壁紙カタログ（Terrain系）、
+  容量分析・重複検出・ハッシュ計算・Tweakプロファイル・端末診断・PureKFDリポジトリ閲覧
+  （Cardboard／WQFiles／M7C10系）、代替アイコン切替、
+  監視モード切替（Regitela系、危険項目解錠＋二重確認＋変更前バックアップ＋復元導線）
 
 上流: https://github.com/Kianuni/Erosion-CN
 ライセンス: GPL-3.0（LICENSE 参照）
@@ -123,17 +132,53 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | 機種偽装 | 1 | ProductType ピッカー（iPad Pro M5 11/13インチ Wi-Fi／セルラー iPad17,1〜17,4、M4、M2）。危険項目解錠時のみ、Face ID / Wi-Fi 破損警告付き。セルラー偽装でもモデム／eSIM は増えずモバイル通信は使えない | 要 |
 | CarPlay 強制有効化（追加要望） | 1（実験） | StarkCapability `L+KOzmOzO5DiJUZl21QGVg`＋DeviceSupportsCarPlay2 スロットを有効化。iPad は純正非対応で、設定表示・車載機接続は実機未確認。DeviceSupportsCarIntegration は上書き不可 | 要 |
 | テンプレート（カスタム操作・ファイル編集） | 2 | プリセット適用＋JSON テンプレート取り込み（対象は到達可能な plist のみ、値型検証、差分プレビュー、バックアップ、ロールバック）。partial restore 形式は受け付けない | 要 |
-| 監視モード有効化 | 3 | 個人用端末でアクティベーション無限ループ（403）の危険があるため実装しない。残骸掃除は設定画面の恒久無効化ガード側 | 不要 |
+| 監視モード有効化 | 2（危険） | 2.0.0で危険項目解錠＋二重確認＋変更前バックアップ＋復元導線付きで実装。アクティベーション無限ループ（403）の危険を明記し、MDM管理下では無効 | 要 |
 | ファイルビューア（16進／SQLite／Mach-O、1.2.0） | 2 | 16進は先頭4MBまで表示・オフセットジャンプ付き。SQLite は複製経由の読み取り専用でテーブル→行（最大200行）。Mach-O は自前パーサ（fat/thin、セグメント・依存ライブラリ・rpath・UUID・platform/minOS/SDK・暗号化・install name・署名 identifier/Team ID/entitlements） | 要 |
 | アーカイブ解凍（tar/gz/bz2/xz/deb/tgz、1.2.0） | 2 | システム libarchive の自前ラッパー（secure symlinks / nodotdot / 絶対パス遮断、事前に全エントリ名検証）。単体圧縮は1ファイル展開、deb は data.tar.* を data/ へ二段展開。Regitela（GPL-3.0）の方式を仕様参照 | 要 |
 | 外部形式バックアップ復元（1.2.0） | 2 | IconTweak2（.tar）/ Apps Manager（.adbk）/ IconTweak フォルダを取り込み→プレビュー→確認→復元。通常コンテナ・App Group・LiveContainer ゲスト（isolateAppGroup 分岐）対応。復元前スナップショット＋ロールバック、保護 bundleID 拒否、除外パス、マージ方式。キーチェーンは復元しない | 要 |
 | worse_query 生ツール（1.2.0） | 2 | 任意パスの認可取得・保持・解放、保持中一覧、フォルダ一覧、共有、ファイルブラウザ導線。危険パスへの書き込み認可は遮断して理由表示 | 要 |
 
+### Gestalt+ 2.0.0 集大成（出典ツール別）
+
+| 機能名 | 出典ツール | 実装状態 |
+|---|---|---|
+| MobileGestalt プリセット／キー編集／差分／復元 | Erosion・Erosion-CN・GestaltX・GestaltEdit・WorstGestalt | 実装済み（既存） |
+| 地域15か国・地域コード単独編集 | Regitela・GestaltX | 実装済み（危険解錠＋日本版ガード） |
+| 機種偽装・Face ID破損時の復旧導線 | GestaltX・WorstGestalt | 実装済み（純正復元／キャッシュ再構築） |
+| ステータスバー編集 | Erosion-CN・WQFiles系 | 実装済み（既存） |
+| PosterBoard 壁紙・着信音・レイアウト | Erosion・Terrain・Cardboard | 実装済み（既存） |
+| オンライン壁紙カタログ | Terrain | 2.0.0で実装（公開API取得・DL・お気に入り） |
+| コンテナ横断ファイルブラウザ | WQFiles・M7C10・Regitela | 実装済み（既存） |
+| plist／16進／SQLite／Mach-O ビューア・編集 | WQFiles・Regitela・M7C10 | 実装済み（1.2.0） |
+| アーカイブ解凍（tar/gz/bz2/xz/deb） | Regitela | 実装済み（1.2.0） |
+| 外部形式バックアップ復元 | Regitela | 実装済み（1.2.0） |
+| Wi-Fiファイル共有 | WQFiles | 実装済み（既存） |
+| キャッシュ掃除 | WQFiles・Cardboard | 実装済み（既存） |
+| 容量分析・大きいファイル・重複検出 | Cardboard・WQFiles | 2.0.0で実装（読み取りのみ） |
+| ハッシュ計算 | Cardboard | 2.0.0で実装 |
+| Tweakプロファイル（保存・差分・切替・書き出し） | Cardboard・GestaltX | 2.0.0で実装（差分確認＋ロールバック付き書き込み） |
+| 端末診断（容量・電池・温度・経路・App Group判定） | Cardboard・M7C10・Erosion | 2.0.0で実装 |
+| PureKFD リポジトリ閲覧 | Cardboard | 2.0.0で閲覧のみ実装（実行は27.3 Beta 1で効かない操作が多いため利用不可表示） |
+| 代替アイコン切替 | Cardboard | 2.0.0で実装（署名次第） |
+| 起動画像・アプリ通知音の差し替え | GestaltX | 2.0.0で実装（コンテナ内キャッシュ対象、原本バックアップ＋復元。ペアリング捕捉は未対応と明示） |
+| 監視モード切替 | Regitela | 2.0.0で実装（危険解錠＋二重確認＋変更前バックアップ＋復元、MDM管理下は無効、アクティベーション無限ループ警告） |
+| カスタム解像度 | Cardboard | 利用不可（bootloop危険・実益なし、理由をUI表示） |
+| 通話録音トーン無効化 | Regitela | 利用不可（iPad対象外） |
+| AirLift 常駐 | M7C10 | 利用不可（AppNext側の役割。ペアリング互換テンプレートは実装済み） |
+| ダイヤラー／触覚 | 各ツール | 画面は維持、iPadでは実効なしと明示 |
+| Share Extension 経由の取り込み | GestaltX | App ID節約のため拡張は追加せず、各画面のファイル取り込みで代替 |
+
+ライセンス: Erosion／Erosion-CN／GestaltX／GestaltEdit／M7C10／Regitela／WQFiles／
+Cardboard は GPL-3.0（出典明記）。WorstGestalt は公開ソースの仕様参照。
+Terrain はライセンス不明のため仕様参照のみ。Misaka26（閉源）・Nugget（AGPL-3.0）は
+コードを写さず仕様参照で自前実装。WorkTweaks は中核非公開のため対象外、
+KAMUI・Gester は 27.3 Beta 1 未対応のため対象外。
+
 ## ビルド
 
 GitHub Actions（xcode-27）で未署名 IPA をビルドし、Release に添付します。
 artifact に大きな IPA は保存しません。バージョンはセマンティックバージョニングで、
-IPA 内部バージョンと表示を一致させます（1.2.0 / build 49）。
+IPA 内部バージョンと表示を一致させます（2.0.0 / build 50）。
 
 日本語文字列は、既存画面の xcstrings / JaStrings 欠落 0 件を検証し、
 新規画面は日本語リテラルで書いて表示に英語・中国語が残らない形にしています。

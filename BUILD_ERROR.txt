@@ -1,8 +1,0 @@
-/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/FeatureCatalogView.swift:378:23: error: property 'objectWillChange' is not available due to missing import of defining module 'Combine' [#MemberImportVisibility]
-    |                       `- error: property 'objectWillChange' is not available due to missing import of defining module 'Combine' [#MemberImportVisibility]
-/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/FeatureCatalogView.swift:458:23: error: property 'objectWillChange' is not available due to missing import of defining module 'Combine' [#MemberImportVisibility]
-    |                       `- error: property 'objectWillChange' is not available due to missing import of defining module 'Combine' [#MemberImportVisibility]
-/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/FeatureCatalogView.swift:378:40: error: instance method 'send()' is not available due to missing import of defining module 'Combine' [#MemberImportVisibility]
-    |                                        `- error: instance method 'send()' is not available due to missing import of defining module 'Combine' [#MemberImportVisibility]
-/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/FeatureCatalogView.swift:458:40: error: instance method 'send()' is not available due to missing import of defining module 'Combine' [#MemberImportVisibility]
-    |                                        `- error: instance method 'send()' is not available due to missing import of defining module 'Combine' [#MemberImportVisibility]

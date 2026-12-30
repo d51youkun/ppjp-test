@@ -13,6 +13,14 @@ struct TweaksView: View {
         NavigationStack {
             List {
                 Section {
+                    NavigationLink("オンライン壁紙カタログ", destination: WallpaperCatalogView())
+                    NavigationLink("集大成ツール（容量・ハッシュ・プロファイル等）", destination: GestaltPlusToolsView())
+                    NavigationLink("出典とライセンス", destination: GestaltPlusCreditsView())
+                } header: {
+                    HeaderLabel("Gestalt+ 集大成", symbol: "plus.circle")
+                }
+
+                Section {
                     NavigationLink("自定义锁屏壁纸", destination: PosterBoardView())
                     NavigationLink("拨号键盘美化", destination: KeypadView())
                     NavigationLink(Bi("原生铃声与桌面布局快照", "Custom Ringtones & Icon Layouts"), destination: MediaAndSpringBoardView())
@@ -56,7 +64,7 @@ struct TweaksView: View {
                     HeaderLabel(Bi("诊断与扩展工具", "Diagnostics & Extras"), symbol: "flask")
                 }
             }
-            .navigationTitle("功能修改")
+            .navigationTitle("機能")
         }
     }
 }
