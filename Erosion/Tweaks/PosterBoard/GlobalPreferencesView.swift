@@ -21,7 +21,7 @@ private struct GPToggleSpec: Identifiable {
     let subtitleZH: String
     let subtitleEN: String
     var titleJA: String = ""
-    var subtitleJA: String = 
+    var subtitleJA: String = ""
     /// Value written into `.GlobalPreferences.plist` when the toggle is ON (`true` for standard flags, `false` for opt-out flags like `SolariumAllowHDR`).
     let activeBoolValue: Bool
 }
