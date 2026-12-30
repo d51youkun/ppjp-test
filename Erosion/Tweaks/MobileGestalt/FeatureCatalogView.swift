@@ -44,6 +44,20 @@ struct FeatureCatalogView: View {
     @State private var spoofProductType = ""
     @State private var ogProductType = ""
     @State private var ogDeviceName = ""
+    /// 地域選択（1.2.0）。空文字 = 変更しない、"__original__" = 純正へ戻す、
+    /// それ以外は国コード（LL / J / CH など）。明示選択＋危険項目解錠時のみ
+    /// 候補へ反映し、日本版ガードもその場合だけ通す。
+    @State private var selectedRegionCode = ""
+    @State private var pendingRegionCode: String?
+    @State private var showRegionConfirm = false
+
+    private static let regionCountries: [(name: String, code: String)] = [
+        ("アメリカ", "LL"), ("日本", "J"), ("中国", "CH"), ("香港", "ZP"),
+        ("台湾", "TA"), ("韓国", "KH"), ("イギリス", "B"), ("ドイツ", "D"),
+        ("フランス", "FN"), ("カナダ", "C"), ("オーストラリア", "X"),
+        ("シンガポール", "ZA"), ("インド", "HN"), ("ベトナム", "VN"),
+        ("アラブ首長国連邦", "AE"),
+    ]
 
     private struct CatalogDiffPayload: Identifiable {
         let id = UUID()
@@ -123,6 +137,17 @@ struct FeatureCatalogView: View {
                     }
                 }
             }
+        }
+        .alert("地域を変更しますか？", isPresented: $showRegionConfirm) {
+            Button("キャンセル", role: .cancel) { pendingRegionCode = nil }
+            Button("変更する", role: .destructive) {
+                if let pendingRegionCode {
+                    selectedRegionCode = pendingRegionCode
+                }
+                pendingRegionCode = nil
+            }
+        } message: {
+            Text("日本版（J／A）で地域を海外版へ変更すると、Siri AI が旧 Apple Intelligence 表示に落ちた実例があります。規制モデルは変更しません。異常時は「純正へ戻す」かワンタップ復元／キャッシュ再構築で戻してください。反映には冷再起動（電源オフ→オン）が必要です。")
         }
         .onAppear { loadIfNeeded() }
     }
@@ -534,7 +559,54 @@ struct FeatureCatalogView: View {
                 isOn: store.mgRegionRestrictionsBinding()
             )
             .disabled(isJapanModel || (!dangerUnlock && !store.mgRegionRestrictionsBinding().wrappedValue))
+            regionPicker
         }
+    }
+
+    private var regionPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("地域（15か国）", selection: regionSelectionBinding) {
+                Text("変更しない（現在のまま）").tag("")
+                Text("純正へ戻す（\(originalRegionCode.isEmpty ? "純正値" : originalRegionCode)）").tag("__original__")
+                ForEach(Self.regionCountries, id: \.code) { country in
+                    Text("\(country.name)（\(country.code)／\(country.code)/A）").tag(country.code)
+                }
+            }
+            .disabled(!dangerUnlock)
+            Text(dangerUnlock
+                 ? (isJapanModel
+                    ? "強い警告：日本版で地域を海外版へ変更すると Siri AI が旧 Apple Intelligence 表示に落ちた実例があります。変更する場合は確認アラートが出ます。RegionCode／RegionInfo／RegionInfoFromSysconfig のみ変更し、規制モデルは触りません。「適用」→差分プレビュー経由でのみ書き込みます"
+                    : "RegionCode／RegionInfo／RegionInfoFromSysconfig のみ変更し、規制モデルは触りません。「適用」→差分プレビュー経由でのみ書き込みます")
+                 : "ガード中：地域変更は下の「危険項目の解錠」を ON にした場合のみ選択できます")
+                .font(.caption)
+                .foregroundStyle(.orange)
+        }
+    }
+
+    private var regionSelectionBinding: Binding<String> {
+        Binding(
+            get: { selectedRegionCode },
+            set: { newValue in
+                guard newValue != selectedRegionCode else { return }
+                if newValue.isEmpty || newValue == "__original__" {
+                    selectedRegionCode = newValue
+                    return
+                }
+                guard dangerUnlock else {
+                    Alertinator.shared.alert(
+                        title: "危険項目の解錠が必要です",
+                        body: "地域変更は、下の「危険項目の解錠」を ON にした場合のみ選択できます。"
+                    )
+                    return
+                }
+                if isJapanModel && newValue != originalRegionCode {
+                    pendingRegionCode = newValue
+                    showRegionConfirm = true
+                    return
+                }
+                selectedRegionCode = newValue
+            }
+        )
     }
 
     // MARK: - コンテナ系（分類2）
@@ -591,6 +663,8 @@ struct FeatureCatalogView: View {
                            reason: "利用不可：アプリ別デバッグ設定など Managed Preferences 配下の項目は認可範囲外です。Metal HUD など到達可能な項目はコンテナ系画面にあります")
             unavailableRow("Liquid Glass 完全無効化（Feature Flags 分）",
                            reason: "利用不可：Feature Flags 経路は認可範囲外です。全体設定の細部トグルと低電力描画で負荷を下げる代替を用意しています")
+            unavailableRow("監視モード有効化",
+                           reason: "利用不可：個人用端末で監視モードを有効化すると、アクティベーション無限ループ（403）の危険があるため実装しません。残骸の掃除は設定画面（システム配置と監管）の恒久無効化ガード側で行ってください")
             unavailableRow("ロック画面フットノート／解像度変更／OTA 無効化",
                            reason: "利用不可：いずれも Managed Preferences または遮断対象のシステムグループ配下で、認可範囲外です")
         } header: {
@@ -621,7 +695,7 @@ struct FeatureCatalogView: View {
     private var guardSection: some View {
         Section {
             Toggle("危険項目の解錠", isOn: $dangerUnlock)
-            Text("ON にすると、内部ストレージ表示・開発者モード・機種偽装・Apple Intelligence の変更が可能になります。SiriHub 有効化、Audio Intelligence の強開、Personal Translator の誤 OFF、Internal Settings と Apple Intelligence の競合、日本版での地域・規制モデル偽装は、解錠しても既存ガードで防ぎます。")
+            Text("ON にすると、内部ストレージ表示・開発者モード・機種偽装・地域選択・Apple Intelligence の変更が可能になります。SiriHub 有効化、Audio Intelligence の強開、Personal Translator の誤 OFF、Internal Settings と Apple Intelligence の競合、地域変更は解錠＋明示選択＋確認アラートを経た場合のみ可能で、規制モデル偽装は解錠しても既存ガードで防ぎます。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if store.isSiriHubConflictActive() {
@@ -739,19 +813,62 @@ struct FeatureCatalogView: View {
             cacheExtra[MGKey.prodType] = ogProductType
         }
 
-        // 日本版ガード: 地域・規制モデルは純正値へ固定し、偽装を候補へ入れない。
-        if isJapanModel {
-            for key in [MGKey.regionCode, MGKey.regionSysconfig, MGKey.regModelNumber] {
-                if let ogVal = store.originalCacheExtraValue(forKey: key) {
-                    cacheExtra[key] = ogVal
+        // 地域選択（1.2.0）：危険項目解錠＋明示選択時のみ反映する。
+        // 変更するのは既存の3キー（RegionCode / RegionInfo /
+        // RegionInfoFromSysconfig）だけで、規制モデルは触らない。
+        let explicitRegionSelection = dangerUnlock && !selectedRegionCode.isEmpty
+        if explicitRegionSelection {
+            if selectedRegionCode == "__original__" {
+                for key in [MGKey.regionCode, MGKey.regionSysconfig] {
+                    if let ogVal = store.originalCacheExtraValue(forKey: key) {
+                        cacheExtra[key] = ogVal
+                    } else {
+                        cacheExtra.removeObject(forKey: key)
+                    }
+                }
+                if let ogInfo = store.originalCacheExtraValue(forKey: MGKey.regionInfo) {
+                    cacheExtra[MGKey.regionInfo] = ogInfo
+                } else {
+                    cacheExtra.removeObject(forKey: MGKey.regionInfo)
+                }
+            } else {
+                // RegionCode は常に設定。RegionInfo 系は端末に既に
+                // 存在するキーだけ書き換え、無いキーは追加しない
+                // （iOS 27 で無いキーを足すと次回起動時にキャッシュが
+                // 再構築されるため。Regitela 方式）。
+                cacheExtra[MGKey.regionCode] = selectedRegionCode
+                for key in [MGKey.regionInfo, MGKey.regionSysconfig] {
+                    if store.originalCacheExtraValue(forKey: key) != nil
+                        || store.cacheExtra[key] != nil {
+                        cacheExtra[key] = "\(selectedRegionCode)/A"
+                    }
                 }
             }
-            cacheExtra.removeObject(forKey: MGKey.regionInfo)
+        }
+
+        // 日本版ガード: 明示選択＋解錠時以外は、地域・規制モデルを
+        // 純正値へ固定し、偽装を候補へ入れない。明示選択時も
+        // 規制モデルだけは常に純正値へ固定する。
+        if isJapanModel {
+            if !explicitRegionSelection {
+                for key in [MGKey.regionCode, MGKey.regionSysconfig] {
+                    if let ogVal = store.originalCacheExtraValue(forKey: key) {
+                        cacheExtra[key] = ogVal
+                    }
+                }
+                cacheExtra.removeObject(forKey: MGKey.regionInfo)
+            }
+            if let ogReg = store.originalCacheExtraValue(forKey: MGKey.regModelNumber) {
+                cacheExtra[MGKey.regModelNumber] = ogReg
+            }
         }
 
         // CacheData スロット専用キーは CacheExtra へ残さない（既存画面と同じ掃除）。
+        // ただし地域を明示選択した場合は RegionInfo を残す。
         if raveSupported() {
-            cacheExtra.removeObject(forKey: MGKey.regionInfo)
+            if !explicitRegionSelection {
+                cacheExtra.removeObject(forKey: MGKey.regionInfo)
+            }
             cacheExtra.removeObject(forKey: "0L5PkT61qoH1b/B1USWqjQ")
         }
         for conflictKey in ["iyfxmLogGVIaH7aEgqwcIA", "4snMZS8LJkSctKypt2m+xA", "hiHut/WR+B9Lx/vd0WyeNg", "green-tea", "not-green-tea", "wapi"]

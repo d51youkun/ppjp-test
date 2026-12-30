@@ -1188,3 +1188,179 @@ nonisolated func conformsToTextViewer(_ url: URL) -> Bool {
     }
     return isValidUTF8Prefix(sample)
 }
+
+// MARK: - 追加ビューア判定（1.2.0）
+
+/// SQLite ビューアで開けるか（既存の SQLiteCompanionGuard 判定を再利用）。
+nonisolated func conformsToSQLiteViewer(_ url: URL) -> Bool {
+    SQLiteCompanionGuard.isSQLiteDatabase(url)
+}
+
+/// Mach-O ビューアで開けるか（先頭4バイトのマジックで判定）。
+nonisolated func conformsToMachOViewer(_ url: URL) -> Bool {
+    guard let st = regularFileStat(url), st.st_size >= 28,
+          let header = readFilePrefix(url, maxBytes: 4) else {
+        return false
+    }
+    return MachOParser.isMachOHeader(header)
+}
+
+// MARK: - libarchive 解凍（tar / gz / bz2 / xz / deb / tgz、1.2.0）
+//
+// Regitela（GPL-3.0）の「システム libarchive で展開し、エントリごとに
+// 配置先を決める」方式を仕様参照した自前実装。コードは写していない。
+// 既存の unzip（unzipFileDetailed）と同型に、事前に全エントリ名を
+// 検証してから FileSafetyGuard.withWriteAccess 経由で展開する。
+
+/// libarchive で展開する対象か（zip 系は既存 unzip が担当）。
+nonisolated func isLibArchiveFile(_ url: URL) -> Bool {
+    let name = url.lastPathComponent.lowercased()
+    if name.hasSuffix(".tar.gz") || name.hasSuffix(".tar.bz2")
+        || name.hasSuffix(".tar.xz") || name.hasSuffix(".tgz")
+        || name.hasSuffix(".tbz2") || name.hasSuffix(".txz") {
+        return true
+    }
+    let ext = url.pathExtension.lowercased()
+    return ["tar", "gz", "bz2", "xz", "deb"].contains(ext)
+}
+
+/// 単体圧縮（tar を含まない .gz / .bz2 / .xz）か。
+private nonisolated func isSingleFileCompression(_ url: URL) -> Bool {
+    let name = url.lastPathComponent.lowercased()
+    if name.hasSuffix(".tar.gz") || name.hasSuffix(".tar.bz2") || name.hasSuffix(".tar.xz") {
+        return false
+    }
+    return ["gz", "bz2", "xz"].contains(url.pathExtension.lowercased())
+}
+
+/// 展開先フォルダ名（拡張子を落とした名前）。
+private nonisolated func libArchiveStem(_ url: URL) -> String {
+    var name = url.lastPathComponent
+    for suffix in [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz",
+                   ".tar", ".gz", ".bz2", ".xz", ".deb"] {
+        if name.lowercased().hasSuffix(suffix) {
+            name = String(name.dropLast(suffix.count))
+            break
+        }
+    }
+    return name.isEmpty ? "Extracted" : name
+}
+
+/// エントリ名が安全か（絶対パス・..・保護ファイル名を遮断）。
+private nonisolated func validateLibArchiveEntryName(_ entryPath: String) throws {
+    let slashComponents = entryPath.split(separator: "/")
+    let backslashComponents = entryPath.split(separator: "\\")
+    if entryPath.hasPrefix("/") || slashComponents.contains("..")
+        || backslashComponents.contains("..") {
+        throw FileManagerOpError.protectedPath(
+            "ブロックしました：圧縮ファイルに不正なパストラバーサル項目（\(entryPath)）が含まれているため、展開を拒否しました。"
+        )
+    }
+    if let protectedName = FileSafetyGuard.protectedFilenameReason(
+        (entryPath as NSString).lastPathComponent) {
+        throw FileManagerOpError.protectedPath(protectedName)
+    }
+}
+
+/// tar / gz / bz2 / xz / deb / tgz を展開する。
+/// - toSubfolder: true なら同名サブフォルダへ、false なら現在のフォルダへ。
+/// - 単体 .gz / .bz2 / .xz は1ファイルとして展開する。
+/// - .deb は展開後、data.tar.* があれば data/ へ二段展開する。
+nonisolated func extractLibArchiveDetailed(_ url: URL, toSubfolder: Bool = true) async -> Result<(destination: URL, entryCount: Int), Error> {
+    do {
+        // 事前検証：全エントリ名を先に確認し、危険なものがあれば展開しない。
+        let entryNames: [String]
+        do {
+            entryNames = try ArchiveExtractor.listEntryPaths(atPath: url.path)
+        } catch {
+            throw FileManagerOpError.operationFailed(
+                "アーカイブ「\(url.lastPathComponent)」を読み取れません：\(FileSafetyGuard.friendlyErrorDescription(error))"
+            )
+        }
+        guard !entryNames.isEmpty else {
+            throw FileManagerOpError.operationFailed(
+                "アーカイブ「\(url.lastPathComponent)」は空で、展開できる内容がありません。"
+            )
+        }
+        for entryName in entryNames {
+            try validateLibArchiveEntryName(entryName)
+        }
+
+        let parentDir = url.deletingLastPathComponent().standardizedFileURL
+        let singleFile = isSingleFileCompression(url)
+        let stem = libArchiveStem(url)
+
+        return try await FileSafetyGuard.withWriteAccess(for: parentDir) {
+            if singleFile {
+                // 単体圧縮は1ファイルとして、拡張子を落とした名前で展開する。
+                let destFile = uniqueDestinationURL(in: parentDir, preferredName: stem)
+                var mapped = false
+                do {
+                    try ArchiveExtractor.extractArchive(atPath: url.path) { _, isDirectory, _ in
+                        if isDirectory || mapped { return nil }
+                        mapped = true
+                        return destFile.path
+                    }
+                } catch {
+                    try? FileManager.default.removeItem(at: destFile)
+                    throw error
+                }
+                return .success((destFile, 1))
+            }
+
+            let targetDest = toSubfolder
+                ? uniqueDestinationURL(in: parentDir, preferredName: stem).standardizedFileURL
+                : parentDir
+            let destPrefix = targetDest.path.hasSuffix("/") ? targetDest.path : targetDest.path + "/"
+            if toSubfolder {
+                try FileManager.default.createDirectory(at: targetDest, withIntermediateDirectories: true)
+            }
+            do {
+                try ArchiveExtractor.extractArchive(atPath: url.path) { entryPath, _, _ in
+                    let resolved = targetDest.appendingPathComponent(entryPath).standardizedFileURL
+                    guard resolved.path == targetDest.path || resolved.path.hasPrefix(destPrefix) else {
+                        return nil
+                    }
+                    return resolved.path
+                }
+            } catch {
+                if toSubfolder {
+                    try? FileManager.default.removeItem(at: targetDest)
+                }
+                throw error
+            }
+
+            // .deb の二段展開：data.tar.* があれば data/ へ展開する。
+            if url.pathExtension.lowercased() == "deb" {
+                let children = (try? FileManager.default.contentsOfDirectory(
+                    at: targetDest, includingPropertiesForKeys: nil)) ?? []
+                if let dataArchive = children.first(where: {
+                    $0.lastPathComponent.lowercased().hasPrefix("data.tar")
+                }) {
+                    let dataNames = (try? ArchiveExtractor.listEntryPaths(atPath: dataArchive.path)) ?? []
+                    for entryName in dataNames {
+                        try validateLibArchiveEntryName(entryName)
+                    }
+                    let dataDest = targetDest.appendingPathComponent("data").standardizedFileURL
+                    let dataPrefix = dataDest.path + "/"
+                    try FileManager.default.createDirectory(at: dataDest, withIntermediateDirectories: true)
+                    try ArchiveExtractor.extractArchive(atPath: dataArchive.path) { entryPath, _, _ in
+                        // data.tar 内は ./ から始まることが多いので正規化する。
+                        var cleaned = entryPath
+                        while cleaned.hasPrefix("./") { cleaned = String(cleaned.dropFirst(2)) }
+                        if cleaned.isEmpty || cleaned == "." { return nil }
+                        let resolved = dataDest.appendingPathComponent(cleaned).standardizedFileURL
+                        guard resolved.path == dataDest.path || resolved.path.hasPrefix(dataPrefix) else {
+                            return nil
+                        }
+                        return resolved.path
+                    }
+                }
+            }
+            return .success((targetDest, entryNames.count))
+        }
+    } catch {
+        print("(fm) failed to extract \(url.lastPathComponent): \(error.localizedDescription)")
+        return .failure(FileManagerOpError.operationFailed(FileSafetyGuard.friendlyErrorDescription(error)))
+    }
+}

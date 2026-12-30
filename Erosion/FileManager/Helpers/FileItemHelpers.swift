@@ -475,3 +475,10 @@ enum FileType: String, Sendable {
         }
     }
 }
+
+extension FileItem {
+    /// tar / gz / bz2 / xz / deb / tgz など libarchive で展開する対象か（1.2.0）。
+    nonisolated var isLibArchive: Bool {
+        isLibArchiveFile(fileURL)
+    }
+}

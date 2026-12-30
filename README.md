@@ -8,6 +8,10 @@ Erosion-CN（Kianuni/Erosion-CN、GPL-3.0）の日本語ローカライズ版フ
 - 1.1.0 で Misaka26 / Nugget の機能カタログを追加（下表）
 - 1.1.1 でステータスバーのクイック操作（VPN アイコン非表示・電波強度）、
   機種偽装先に iPad Pro M5 全モデル（セルラー含む）、CarPlay 強制有効化（実験）を追加
+- 1.2.0 でファイルビューア3種（16進／SQLite／Mach-O）、
+  アーカイブ解凍（tar / gz / bz2 / xz / deb / tgz、システム libarchive）、
+  外部形式バックアップ復元（IconTweak2 / Apps Manager / IconTweak フォルダ）、
+  地域15か国選択、worse_query 生ツールを追加
 
 上流: https://github.com/Kianuni/Erosion-CN
 ライセンス: GPL-3.0（LICENSE 参照）
@@ -26,6 +30,9 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
   データ損失警告があるため一切使いません。キー・パス・構造体レイアウトという
   事実だけを仕様参照して自前実装し、同梱素材（eligibility plist、
   PosterBoard テンプレート、sqlite）は持ち込んでいません。
+- アーカイブ解凍は Regitela（GPL-3.0）の「システム libarchive で展開し、
+  エントリごとに配置先を決める」方式を仕様参照した自前実装で、
+  コードは写していません（クレジット：Regitela、GPL-3.0）。
 - 書き込みは端末内 worse_query / hotd0g 経路で届く範囲だけです。
   届かない項目は UI に「利用不可」と理由を表示し、できるふりはしません。
 
@@ -106,6 +113,7 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | Stage Manager | 1 | Misaka26 欄と同じ | 要 |
 | 壁紙パララックス無効化 | 1 | CacheExtra `UIParallaxCapability` = 0 | 要 |
 | 地域制限解除 | 1（日本版はガード） | 既存の地域解除。日本版 J/A では Siri AI 劣化実例のため有効化を止め、候補でも純正値へ固定 | 要 |
+| 地域15か国選択（1.2.0） | 1（危険項目解錠必須） | US LL / JP J / CN CH / HK ZP / TW TA / KR KH / GB B / DE D / FR FN / CA C / AU X / SG ZA / IN HN / VN VN / AE AE。RegionCode / RegionInfo / RegionInfoFromSysconfig のみ変更し規制モデルは触らない。日本版では強い警告＋確認アラート、純正へ戻す選択肢あり、差分プレビュー経由 | 要 |
 | Apple Pencil / アクションボタン / カメラボタン設定表示 | 1 | Misaka26 欄と同じ。iPhone 専用分は警告付き | 要 |
 | 内部ストレージ | 1 | Misaka26 欄と同じ | 要 |
 | AOD | 1 | Misaka26 欄と同じ | 要 |
@@ -115,12 +123,17 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | 機種偽装 | 1 | ProductType ピッカー（iPad Pro M5 11/13インチ Wi-Fi／セルラー iPad17,1〜17,4、M4、M2）。危険項目解錠時のみ、Face ID / Wi-Fi 破損警告付き。セルラー偽装でもモデム／eSIM は増えずモバイル通信は使えない | 要 |
 | CarPlay 強制有効化（追加要望） | 1（実験） | StarkCapability `L+KOzmOzO5DiJUZl21QGVg`＋DeviceSupportsCarPlay2 スロットを有効化。iPad は純正非対応で、設定表示・車載機接続は実機未確認。DeviceSupportsCarIntegration は上書き不可 | 要 |
 | テンプレート（カスタム操作・ファイル編集） | 2 | プリセット適用＋JSON テンプレート取り込み（対象は到達可能な plist のみ、値型検証、差分プレビュー、バックアップ、ロールバック）。partial restore 形式は受け付けない | 要 |
+| 監視モード有効化 | 3 | 個人用端末でアクティベーション無限ループ（403）の危険があるため実装しない。残骸掃除は設定画面の恒久無効化ガード側 | 不要 |
+| ファイルビューア（16進／SQLite／Mach-O、1.2.0） | 2 | 16進は先頭4MBまで表示・オフセットジャンプ付き。SQLite は複製経由の読み取り専用でテーブル→行（最大200行）。Mach-O は自前パーサ（fat/thin、セグメント・依存ライブラリ・rpath・UUID・platform/minOS/SDK・暗号化・install name・署名 identifier/Team ID/entitlements） | 要 |
+| アーカイブ解凍（tar/gz/bz2/xz/deb/tgz、1.2.0） | 2 | システム libarchive の自前ラッパー（secure symlinks / nodotdot / 絶対パス遮断、事前に全エントリ名検証）。単体圧縮は1ファイル展開、deb は data.tar.* を data/ へ二段展開。Regitela（GPL-3.0）の方式を仕様参照 | 要 |
+| 外部形式バックアップ復元（1.2.0） | 2 | IconTweak2（.tar）/ Apps Manager（.adbk）/ IconTweak フォルダを取り込み→プレビュー→確認→復元。通常コンテナ・App Group・LiveContainer ゲスト（isolateAppGroup 分岐）対応。復元前スナップショット＋ロールバック、保護 bundleID 拒否、除外パス、マージ方式。キーチェーンは復元しない | 要 |
+| worse_query 生ツール（1.2.0） | 2 | 任意パスの認可取得・保持・解放、保持中一覧、フォルダ一覧、共有、ファイルブラウザ導線。危険パスへの書き込み認可は遮断して理由表示 | 要 |
 
 ## ビルド
 
 GitHub Actions（xcode-27）で未署名 IPA をビルドし、Release に添付します。
 artifact に大きな IPA は保存しません。バージョンはセマンティックバージョニングで、
-IPA 内部バージョンと表示を一致させます（1.1.1 / build 48）。
+IPA 内部バージョンと表示を一致させます（1.2.0 / build 49）。
 
 日本語文字列は、既存画面の xcstrings / JaStrings 欠落 0 件を検証し、
 新規画面は日本語リテラルで書いて表示に英語・中国語が残らない形にしています。

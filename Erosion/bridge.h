@@ -15,6 +15,7 @@
 #import "Exploits/pathleak.h"
 #import "Exploits/CSStoreResolver.h"
 #import "Tweaks/MobileGestalt/MGImageReader.h"
+#import "FileManager/Helpers/ArchiveExtractor.h"
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>
 

@@ -260,6 +260,12 @@ struct AppDataBackupView: View {
                         }
                         .disabled(isScanning)
                     }
+                    NavigationLink {
+                        ExternalRestoreView()
+                    } label: {
+                        Label("外部形式バックアップ復元（IconTweak2／Apps Manager）",
+                              systemImage: "arrow.counterclockwise.circle")
+                    }
                     PlainToggle(
                         L("显示系统内置应用容器 (com.apple.*)"),
                         subtitle: L("默认仅展示第三方应用与游戏容器"),

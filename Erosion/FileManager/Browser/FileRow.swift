@@ -24,6 +24,9 @@ struct FileRow: View {
     @State private var showPlistViewer = false
     @State private var showTextViewer = false
     @State private var showImageViewer = false
+    @State private var showHexViewer = false
+    @State private var showSQLiteViewer = false
+    @State private var showMachOViewer = false
     @State private var previewURL: URL?
     
     private var resolvedFileURL: URL {
@@ -43,6 +46,12 @@ struct FileRow: View {
                     let target = resolvedFileURL
                     if file.isZipArchive && file.type == .file {
                         promptUnzip()
+                    } else if file.isLibArchive && file.type == .file {
+                        promptExtractLibArchive()
+                    } else if conformsToSQLiteViewer(target) {
+                        showSQLiteViewer = true
+                    } else if conformsToMachOViewer(target) {
+                        showMachOViewer = true
                     } else if conformsToImageViewer(target) {
                         showImageViewer = true
                     } else if conformsToPlistViewer(target) {
@@ -104,6 +113,15 @@ struct FileRow: View {
         .sheet(isPresented: $showImageViewer) {
             ImageViewer(resolvedFileURL)
         }
+        .sheet(isPresented: $showHexViewer) {
+            HexViewer(resolvedFileURL)
+        }
+        .sheet(isPresented: $showSQLiteViewer) {
+            SQLiteViewer(resolvedFileURL)
+        }
+        .sheet(isPresented: $showMachOViewer) {
+            MachOViewer(resolvedFileURL)
+        }
         .quickLookPreview($previewURL)
         // MARK: cell actions
         .contextMenu {
@@ -112,7 +130,9 @@ struct FileRow: View {
                 let canOpenImage = conformsToImageViewer(target)
                 let canOpenPlist = conformsToPlistViewer(target)
                 let canOpenText = conformsToTextViewer(target)
-                if canOpenImage || canOpenText || canOpenPlist {
+                let canOpenSQLite = conformsToSQLiteViewer(target)
+                let canOpenMachO = conformsToMachOViewer(target)
+                if canOpenImage || canOpenText || canOpenPlist || canOpenSQLite || canOpenMachO || file.type == .file {
                     Menu {
                         Button {
                             previewURL = target
@@ -145,6 +165,28 @@ struct FileRow: View {
                             } label: {
                                 Label("文本查看器", systemImage: "doc.plaintext")
                             }
+                        }
+
+                        if canOpenSQLite {
+                            Button {
+                                showSQLiteViewer = true
+                            } label: {
+                                Label("SQLite ビューア", systemImage: "cylinder.split.1x2")
+                            }
+                        }
+
+                        if canOpenMachO {
+                            Button {
+                                showMachOViewer = true
+                            } label: {
+                                Label("Mach-O ビューア", systemImage: "cpu")
+                            }
+                        }
+
+                        Button {
+                            showHexViewer = true
+                        } label: {
+                            Label("16進ビューア", systemImage: "number.square")
                         }
                     } label: {
                         Label("打开方式...", systemImage: "doc.text.magnifyingglass")
@@ -179,6 +221,12 @@ struct FileRow: View {
                             promptUnzip()
                         } label: {
                             Label("解压缩", systemImage: "archivebox")
+                        }
+                    } else if file.isLibArchive {
+                        Button {
+                            promptExtractLibArchive()
+                        } label: {
+                            Label("展開する（tar／gz／deb など）", systemImage: "archivebox")
                         }
                     } else {
                         Button {
@@ -284,8 +332,14 @@ struct FileRow: View {
         if file.type == .symlink {
             return "arrow.up.right.circle"
         }
-        if file.isZipArchive {
+        if file.isZipArchive || file.isLibArchive {
             return "doc.zipper"
+        }
+        if ["sqlite", "sqlite3", "db", "sqlitedb"].contains(file.fileURL.pathExtension.lowercased()) {
+            return "cylinder.split.1x2"
+        }
+        if file.fileURL.pathExtension.lowercased() == "dylib" {
+            return "cpu"
         }
         if hasKnownImageExtension(file.fileURL) {
             return "photo"
@@ -433,6 +487,44 @@ struct FileRow: View {
                     Haptic.shared.notify(.error)
                     Alertinator.shared.alert(
                         title: L("解压缩文件失败！"),
+                        body: error.localizedDescription
+                    )
+                }
+            }
+        }
+    }
+
+    private func promptExtractLibArchive() {
+        let archiveURL = file.fileURL
+        let archiveName = file.name
+        Alertinator.shared.choose(
+            title: "展開しますか？",
+            body: "「\(archiveName)」を展開します。現在のフォルダに直接展開するか、同名フォルダを新規作成して名前の競合を避けるか選択できます。単体の .gz／.bz2／.xz は1ファイルとして展開します。",
+            actions: [
+                ("現在のフォルダに展開", .default, {
+                    runExtractLibArchive(archiveURL, toSubfolder: false)
+                }),
+                ("同名フォルダに展開", .default, {
+                    runExtractLibArchive(archiveURL, toSubfolder: true)
+                })
+            ]
+        )
+    }
+
+    private func runExtractLibArchive(_ archiveURL: URL, toSubfolder: Bool) {
+        onBusyChange?("\(archiveURL.lastPathComponent) を展開中…")
+        Task.detached(priority: .userInitiated) {
+            let outcome = await extractLibArchiveDetailed(archiveURL, toSubfolder: toSubfolder)
+            await MainActor.run {
+                onBusyChange?(nil)
+                switch outcome {
+                case .success:
+                    Haptic.shared.notify(.success)
+                    mgr.refreshFiles.toggle()
+                case .failure(let error):
+                    Haptic.shared.notify(.error)
+                    Alertinator.shared.alert(
+                        title: "展開に失敗しました",
                         body: error.localizedDescription
                     )
                 }
