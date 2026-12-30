@@ -23,6 +23,7 @@
 //
 
 import SwiftUI
+import Combine
 
 struct FeatureCatalogView: View {
     @EnvironmentObject private var mgr: ErosionManager
