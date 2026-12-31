@@ -665,7 +665,36 @@ func mgIsDangerousCacheExtraKey(_ key: String) -> String? {
     return blocked[key]
 }
 
-func mgWriteDetailed(_ data: Data, allowVerifiedFactoryRestore: Bool = false) -> (Bool, String) {
+/// 再起動でキャッシュ全体が再構築され編集が全部消える原因候補キーを
+/// 書き込み直前に必ず取り除く（2.2.3）。Erosion-CN 上流の知見では、
+/// iOS 27 の非キャッシュキー（RegionInfo 等）や CacheData スロット専用
+/// キーを CacheExtra に注入すると起動時のキャッシュ合法性校验に落ちて
+/// 全体がリセットされる。画面側の掃除を迂回する一括適用経路でも
+/// 落ちないよう、書き込みの最終段で一律に掃除する。
+/// 純正復元（allowVerifiedFactoryRestore）では掃除しない。
+func mgSanitizedForRebootPersistence(_ data: Data) -> Data {
+    guard let dict = (try? PropertyListSerialization.propertyList(
+            from: data, options: [.mutableContainersAndLeaves], format: nil))
+            as? NSMutableDictionary,
+          let cacheExtra = dict["CacheExtra"] as? NSMutableDictionary else {
+        return data
+    }
+    if raveSupported() {
+        cacheExtra.removeObject(forKey: MGKey.regionInfo)
+        cacheExtra.removeObject(forKey: "0L5PkT61qoH1b/B1USWqjQ")
+    }
+    for conflictKey in ["iyfxmLogGVIaH7aEgqwcIA", "4snMZS8LJkSctKypt2m+xA",
+                        "hiHut/WR+B9Lx/vd0WyeNg", "green-tea", "not-green-tea", "wapi"]
+        + MGKey.advAppIntellKeys + MGKey.mediaHealthAllKeys
+        + MGKey.experimentalCacheSlotKeys {
+        cacheExtra.removeObject(forKey: conflictKey)
+    }
+    return (try? PropertyListSerialization.data(
+        fromPropertyList: dict, format: .binary, options: 0)) ?? data
+}
+
+func mgWriteDetailed(_ dataIn: Data, allowVerifiedFactoryRestore: Bool = false) -> (Bool, String) {
+    let data = allowVerifiedFactoryRestore ? dataIn : mgSanitizedForRebootPersistence(dataIn)
     let preCheck = mgValidatePlistData(data)
     guard preCheck.0 else {
         print("(mg) pre-write validation failed: \(preCheck.1)")

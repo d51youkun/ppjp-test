@@ -28,8 +28,11 @@ enum DesiredStateStore {
 
     /// 最後に Gestalt+ で適用した MobileGestalt 全体を希望状態として保存する。
     static func save(candidate: NSDictionary) {
-        guard let data = try? PropertyListSerialization.data(
+        guard let raw = try? PropertyListSerialization.data(
             fromPropertyList: candidate, format: .binary, options: 0) else { return }
+        // 掃除対象キーを希望状態に残すと「戻っている」判定が永久に
+        // 消えず自動再適用が毎回走るため、保存時にも同じ掃除をする。
+        let data = mgSanitizedForRebootPersistence(raw)
         try? data.write(to: fileURL, options: .atomic)
         mgExcludeFromCloudBackup(fileURL)
     }
@@ -65,10 +68,27 @@ enum DesiredStateStore {
         return reverted.sorted()
     }
 
+    /// 希望状態の CacheData（スロット）と実機が食い違うか（2.2.3）。
+    /// 純正再起動でキャッシュが再構築されるとスロットも戻るため、
+    /// CacheExtra だけでなくこちらも戻り検出の対象にする。
+    static func cacheDataReverted(live: NSDictionary) -> Bool {
+        guard let desired = load(),
+              let desiredCache = desired["CacheData"] as? Data,
+              let liveCache = live["CacheData"] as? Data,
+              desiredCache.count == liveCache.count else {
+            return false
+        }
+        return desiredCache != liveCache
+    }
+
     /// 現在の実機状態へ希望状態の CacheExtra をマージした候補を作る。
-    /// CacheData は現在の実機のものを維持する（他ツールのスロット変更を
-    /// 巻き戻さないため）。希望状態側の CacheData 差分は再適用対象外。
-    static func mergedCandidate(live: NSDictionary) -> NSMutableDictionary? {
+    /// includeCacheData=true（再起動後の再適用）では希望状態の
+    /// CacheData スロットも戻す。書き込み時の validateTransition が
+    /// 許可オフセット外の差分を弾くため、元々 Gestalt+ で書いた
+    /// スロット差分だけが通る。プロファイル適用では従来どおり
+    /// 実機 CacheData を維持する。
+    static func mergedCandidate(live: NSDictionary,
+                                includeCacheData: Bool = false) -> NSMutableDictionary? {
         guard let desired = load(),
               let desiredExtra = desired["CacheExtra"] as? NSDictionary,
               let liveData = try? PropertyListSerialization.data(
@@ -82,6 +102,12 @@ enum DesiredStateStore {
         for key in desiredExtra.allKeys {
             guard let k = key as? String else { continue }
             candidateExtra[k] = desiredExtra[k]
+        }
+        if includeCacheData,
+           let desiredCache = desired["CacheData"] as? Data,
+           let liveCache = live["CacheData"] as? Data,
+           desiredCache.count == liveCache.count {
+            candidate["CacheData"] = desiredCache
         }
         return candidate
     }

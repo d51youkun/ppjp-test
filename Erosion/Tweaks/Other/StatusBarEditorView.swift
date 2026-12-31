@@ -82,6 +82,38 @@ private struct SBItemSpec: Identifiable {
 // そのため iOS 27+ では archive 形式の画面を出し、旧形式は iOS 26 以下専用にした。
 // これが「VPNアイコン非表示などが反映されない」真因だった。
 
+/// セルラー完全偽装・強めの現在値（実機 MobileGestalt の CacheExtra）。
+/// 5G+ ログ1回で「強め適用済みか」を切り分けるため（2.2.3）。
+func cellularStrongDiagnosticLines() -> [String] {
+    guard let live = PendingApply.liveDict(),
+          let extra = live["CacheExtra"] as? NSDictionary else {
+        return ["セルラー強め: 実機 MobileGestalt を読めませんでした"]
+    }
+    func flag(_ key: String) -> String {
+        (extra[key] as? NSNumber).map { $0.boolValue ? "true" : "false" } ?? "なし"
+    }
+    let telephony = flag(MGKey.telephony)
+    let cellularData = flag(MGKey.cellularDataCapability)
+    let hasBaseband = flag(MGKey.hasBaseband)
+    let productType = extra[MGKey.prodType] as? String ?? "なし"
+    let strongOn = telephony == "true" && cellularData == "true"
+    return [
+        "セルラー強め: \(strongOn ? "ON（適用済み）" : "OFF／未適用")",
+        "TelephonyCapability: CacheExtra=\(telephony)",
+        "CellularDataCapability: CacheExtra=\(cellularData)",
+        "HasBaseband: CacheExtra=\(hasBaseband)",
+        "ProductType: CacheExtra=\(productType)",
+    ]
+}
+
+var cellularStrongStatusLine: String {
+    let lines = cellularStrongDiagnosticLines()
+    if lines.first?.contains("ON") == true {
+        return "セルラー強め：適用済みです。「モバイル通信」項目が出ている状態で通信表示を試してください。"
+    }
+    return "セルラー強め：未適用です。先に Gestalt タブ→危険項目を解錠→セルラー完全偽装・強め ON→適用→冷再起動すると、通信表示の枠が出る可能性があります。"
+}
+
 struct StatusBarEditorView: View {
     var body: some View {
         if #available(iOS 27.0, *) {
@@ -544,37 +576,6 @@ struct LegacyStatusBarEditorView: View {
         if logLines.count > 200 { logLines.removeFirst(logLines.count - 200) }
     }
 
-    /// セルラー完全偽装・強めの現在値（実機 MobileGestalt の CacheExtra）。
-    /// 5G+ ログ1回で「強め適用済みか」を切り分けるため（2.2.3）。
-    private func cellularStrongDiagnosticLines() -> [String] {
-        guard let live = PendingApply.liveDict(),
-              let extra = live["CacheExtra"] as? NSDictionary else {
-            return ["セルラー強め: 実機 MobileGestalt を読めませんでした"]
-        }
-        func flag(_ key: String) -> String {
-            (extra[key] as? NSNumber).map { $0.boolValue ? "true" : "false" } ?? "なし"
-        }
-        let telephony = flag(MGKey.telephony)
-        let cellularData = flag(MGKey.cellularDataCapability)
-        let hasBaseband = flag(MGKey.hasBaseband)
-        let productType = extra[MGKey.prodType] as? String ?? "なし"
-        let strongOn = telephony == "true" && cellularData == "true"
-        return [
-            "セルラー強め: \(strongOn ? "ON（適用済み）" : "OFF／未適用")",
-            "TelephonyCapability: CacheExtra=\(telephony)",
-            "CellularDataCapability: CacheExtra=\(cellularData)",
-            "HasBaseband: CacheExtra=\(hasBaseband)",
-            "ProductType: CacheExtra=\(productType)",
-        ]
-    }
-
-    private var cellularStrongStatusLine: String {
-        let lines = cellularStrongDiagnosticLines()
-        if lines.first?.contains("ON") == true {
-            return "セルラー強め：適用済みです。「モバイル通信」項目が出ている状態で通信表示を試してください。"
-        }
-        return "セルラー強め：未適用です。先に Gestalt タブ→危険項目を解錠→セルラー完全偽装・強め ON→適用→冷再起動すると、通信表示の枠が出る可能性があります。"
-    }
 
     private func fullLogText() -> String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"

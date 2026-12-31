@@ -156,7 +156,7 @@ struct GestaltPlusHomeView: View {
     @State private var showSettings = false
     @EnvironmentObject var mgr: ErosionManager
     // 永続化（2.1.1）: 希望状態との食い違い検出と再適用。
-    @AppStorage("desiredAutoReapply") private var desiredAutoReapply = false
+    @AppStorage("desiredAutoReapply") private var desiredAutoReapply = true
     @State private var revertedCount = 0
     @State private var revertedNote = ""
     @State private var pendingReapplyDiff: [String]? = nil
@@ -256,7 +256,7 @@ struct GestaltPlusHomeView: View {
             } header: {
                 Text("永続化（希望状態）")
             } footer: {
-                Text("編集ツールが2つあると戻る理由：他ツールが MobileGestalt 全体を古いスナップショットで上書きしたり、キャッシュ再構築で CacheExtra が消えたりするためです。Gestalt+ は適用直前に実機状態を読み直して自分の差分だけを差し替えるマージ書き込みをします。常駐デーモンは脱獄なしでは不可能なため、永続化は「Gestalt+ を開いたときに検出して直す」形です。編集は Gestalt+ 一本化が安全です。")
+                Text("再起動で残る／消える項目（正直な一覧）：【残る見込み】原位書き込み（inode・所有権維持）で書いた CacheExtra／CacheData スロット（Erosion-CN 上流は再起動後も残ると明記）。【消える原因候補】非キャッシュキー（RegionInfo 等）やスロット専用キーを CacheExtra に混ぜると起動時のキャッシュ校验で全体が再構築され全部消えます。2.2.3 から書き込み直前に必ず掃除します。【開けば直る】それでも戻った項目は、起動時自動再適用（既定 ON）が希望状態との差分を検出して CacheExtra＋CacheData スロット＋ステータスバー上書きを確認なしで一括再適用します。反映には Respring、スロット・地域・機種まわりは冷再起動が要ります。【限界】常駐デーモンは脱獄なしでは不可能で、再起動直後に自動で開く仕組みも iOS にありません（ショートカットのオートメーションに再起動トリガーは無い）。再起動後は Gestalt+ を1回開いてください。ショートカットで「URLを開く: gestaltplus://reapply」を作るとホーム画面から1タップで開けます。編集は Gestalt+ 一本化が安全です。")
             }
 
             Section {
@@ -388,6 +388,10 @@ struct GestaltPlusHomeView: View {
                 if !keys.isEmpty {
                     notes.append("Gestalt キー \(keys.count) 件が希望状態と食い違っています")
                 }
+                if DesiredStateStore.cacheDataReverted(live: live) {
+                    count += 1
+                    notes.append("CacheData スロットが希望状態と食い違っています（再起動で戻った可能性）")
+                }
                 if DesiredStateStore.statusBarReverted() {
                     count += 1
                     notes.append("ステータスバー上書きファイルが消えています（ステータスバー編集で再適用してください）")
@@ -406,7 +410,7 @@ struct GestaltPlusHomeView: View {
 
     private func prepareReapply() {
         guard let live = liveDict(),
-              let candidate = DesiredStateStore.mergedCandidate(live: live) else {
+              let candidate = DesiredStateStore.mergedCandidate(live: live, includeCacheData: true) else {
             revertedNote = "希望状態または現在の MobileGestalt を読めませんでした"
             return
         }
@@ -419,7 +423,7 @@ struct GestaltPlusHomeView: View {
         pendingReapplyDiff = ["変更 \(diffs.count) 件:"]
             + lines
             + (diffs.count > 20 ? ["…ほか \(diffs.count - 20) 件"] : [])
-            + ["CacheData スロットは現在の実機状態を維持します。"]
+            + ["CacheData スロットも希望状態へ戻します（許可オフセット外の差分は書き込み検証で弾かれます）。ステータスバー上書きも再適用します。"]
     }
 
     private func performReapply() {
@@ -427,7 +431,7 @@ struct GestaltPlusHomeView: View {
             _ = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
             await MainActor.run {
                 guard let live = liveDict(),
-                      let candidate = DesiredStateStore.mergedCandidate(live: live),
+                      let candidate = DesiredStateStore.mergedCandidate(live: live, includeCacheData: true),
                       let data = try? PropertyListSerialization.data(
                         fromPropertyList: candidate, format: .binary, options: 0) else {
                     revertedNote = "再適用候補を作れませんでした"
@@ -436,8 +440,15 @@ struct GestaltPlusHomeView: View {
                 let res = mgWriteDetailed(data)
                 if res.0 {
                     DesiredStateStore.save(candidate: candidate)
-                    revertedNote = "再適用しました。反映には Respring または冷再起動が必要です。"
-                    checkPersistence()
+                    // ステータスバー上書きも同じ流れで再適用する（2.2.3）。
+                    // archive が再起動で消えていても保存済み設定から書き直す。
+                    Task {
+                        let sb = await PendingApply.applyStatusBar()
+                        await MainActor.run {
+                            revertedNote = "再適用しました（\(sb.1)）。反映には Respring が必要です。CacheData スロットや地域・機種まわりは冷再起動で完全に反映されます。"
+                            checkPersistence()
+                        }
+                    }
                 } else {
                     revertedNote = "再適用失敗: \(res.1)"
                 }
