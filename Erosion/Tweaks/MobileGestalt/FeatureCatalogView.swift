@@ -537,19 +537,44 @@ struct FeatureCatalogView: View {
     // CacheExtra 直接書き込みで通るかは未検証。標準（CacheData スロット）と
     // 強め（スロット＋CacheExtra 3キー）の2段で実機判定できるようにする。
     // 地域・規制モデルには触れない。
+    //
+    // 2.0.2 実機結果（iPad Pro M5 / iPadOS 27.3 Beta 1）:
+    // 標準＋強め両方 ON で設定→一般に CarPlay 項目が出現したが、
+    // タップ先ページは空白だった。項目表示の判定（Stark 系）は通っており、
+    // ページ描画側（CarPlay 設定バンドル／carkitd）が別の前提
+    // （telephony 能力・端末種別・ペアリング済み車両 plist 等）で
+    // 空を返している可能性が高い。2.1.0 で強め2として前提候補キーを
+    // 追加し、診断も拡張して次の手を切り分けられるようにした。
     private var carPlayCacheExtraKeys: [String] {
         [MGKey.stark, MGKey.carPlay2, MGKey.carIntegration]
     }
 
-    private var carPlayStrongBinding: Binding<Bool> {
+    /// 強め2で追加する前提候補キー（名前, ハッシュ, 根拠）。
+    /// 全て公開 gestalt_query 一覧にある実在キー。
+    private var carPlayStrong2Keys: [(name: String, key: String, reason: String)] {
+        [
+            ("TelephonyCapability", MGKey.telephony, "電話能力。CarPlay は iPhone 前提で、設定ページが telephony 判定で空を返す可能性"),
+            ("CellularTelephonyCapability", MGKey.cellularTelephony, "セルラー電話能力（TelephonyCapability と同義とされる）"),
+            ("SystemTelephonyOfAnyKindCapability", MGKey.systemTelephonyAnyKind, "何らかの電話機能を持つかという粗い判定"),
+            ("DeviceSupportsTelephonyOverUSB", MGKey.telephonyOverUSB, "有線 CarPlay の通話経路（USB テレフォニー）"),
+            ("DeviceSupportsDoNotDisturbWhileDriving", MGKey.doNotDisturbWhileDriving, "運転中の集中モード。CarPlay 設定内の項目で、前提判定に使われる可能性"),
+            ("AssistantCapability", MGKey.assistantCapability, "Siri 能力。CarPlay は Siri 前提（Apple 公式も Siri オンを要求）"),
+            ("AWDLCapability", MGKey.awdlCapability, "Apple Wireless Direct Link。ワイヤレス CarPlay の発見・接続基盤"),
+            ("AirplayMirroringCapability", MGKey.airplayMirroring, "CarPlay の映像伝送は AirPlay 系プロトコル"),
+            ("CellularDataCapability", MGKey.cellularDataCapability, "セルラーデータ能力（HasBaseband と同義とされる）。モデムは増えない"),
+            ("DeviceSupportsTethering", MGKey.tetheringCapability, "ワイヤレス CarPlay はテザリング類似のネットワーク構成を使う"),
+        ]
+    }
+
+    private func carPlayCacheExtraBinding(keys: [String]) -> Binding<Bool> {
         Binding(
             get: {
-                carPlayCacheExtraKeys.allSatisfy {
+                keys.allSatisfy {
                     (store.cacheExtra[$0] as? NSNumber)?.boolValue == true
                 }
             },
             set: { enabled in
-                for key in carPlayCacheExtraKeys {
+                for key in keys {
                     if enabled {
                         store.cacheExtra[key] = true
                     } else if let og = store.originalCacheExtraValue(forKey: key) {
@@ -562,14 +587,56 @@ struct FeatureCatalogView: View {
         )
     }
 
+    private var carPlayStrongBinding: Binding<Bool> {
+        carPlayCacheExtraBinding(keys: carPlayCacheExtraKeys)
+    }
+
+    /// 強め2: CacheExtra 直接書き込みに加え、解決できるキーは
+    /// CacheData スロットも同時に立てる（required: false で、
+    /// スロットが無いキーは CacheExtra のみ）。OFF で両方純正へ戻す。
+    private var carPlayStrong2Binding: Binding<Bool> {
+        let keys = carPlayStrong2Keys.map(\.key)
+        let extraBinding = carPlayCacheExtraBinding(keys: keys)
+        let slotRules = keys.map { MGSlotRule(key: $0, targetValue: true, required: false) }
+        return Binding(
+            get: { extraBinding.wrappedValue },
+            set: { enabled in
+                extraBinding.wrappedValue = enabled
+                store.mgSlotRulesBinding(slotRules).wrappedValue = enabled
+            }
+        )
+    }
+
     private func carPlayDiagnosticLines() -> [String] {
         var lines: [String] = []
         let names = [(MGKey.stark, "StarkCapability"),
                      (MGKey.carPlay2, "DeviceSupportsCarPlay2"),
                      (MGKey.carIntegration, "DeviceSupportsCarIntegration")]
+            + carPlayStrong2Keys.map { ($0.key, $0.name) }
         for (key, name) in names {
             let extra = (store.cacheExtra[key] as? NSNumber)?.boolValue
-            lines.append("\(name): CacheExtra=\(extra.map { $0 ? "true" : "false" } ?? "なし")")
+            let og = (store.originalCacheExtraValue(forKey: key) as? NSNumber)?.boolValue
+            lines.append("\(name): CacheExtra=\(extra.map { $0 ? "true" : "false" } ?? "なし") 純正=\(og.map { $0 ? "true" : "false" } ?? "なし")")
+        }
+        // 端末種別系（書き換えはしない。ページ側がここで弾いているかの切り分け用）
+        let identityKeys = [(MGKey.deviceClass, "DeviceClass"),
+                            (MGKey.prodType, "ProductType"),
+                            (MGKey.supportedDeviceFamilies, "SupportedDeviceFamilies")]
+        for (key, name) in identityKeys {
+            let value = store.cacheExtra[key]
+            lines.append("\(name): \(value.map { "\($0)" } ?? "なし")")
+        }
+        // CarPlay 関連 plist／フォルダの存在確認。
+        // 認可範囲外の場合は「確認できず」になるため、無いことの証明にはならない。
+        let paths = [
+            "/var/mobile/Library/Preferences/com.apple.CarPlay.plist",
+            "/var/mobile/Library/Preferences/com.apple.CarPlayApp.plist",
+            "/var/mobile/Library/Preferences/com.apple.carplay.internal.plist",
+            "/var/mobile/Library/CarPlay",
+        ]
+        for path in paths {
+            let exists = FileManager.default.fileExists(atPath: path)
+            lines.append("ファイル \(path): \(exists ? "存在確認" : "確認できず（無い／認可範囲外）")")
         }
         return lines
     }
@@ -584,7 +651,7 @@ struct FeatureCatalogView: View {
             PlainToggle(
                 "CarPlay の強制有効化・標準（実験）",
                 subtitle: canModify
-                    ? "StarkCapability と CarPlay2 の CacheData スロットを有効化します。iPad は純正では CarPlay 非対応で、設定に CarPlay が出るか・車載機と繋がるかは実機未確認です。反映には冷再起動（電源オフ→オン）が必要です"
+                    ? "StarkCapability と CarPlay2 の CacheData スロットを有効化します。2.0.2 実機では標準＋強めで設定→一般に CarPlay 項目が出現しました（ページは空白）。反映には冷再起動（電源オフ→オン）が必要です"
                     : "利用不可：このシステムでは CarPlay 対象スロットを解決できませんでした",
                 isOn: store.mgSlotRulesBinding(rules)
             )
@@ -593,6 +660,11 @@ struct FeatureCatalogView: View {
                 "CarPlay の強制有効化・強め（実験）",
                 subtitle: "標準に加えて CacheExtra へ StarkCapability／DeviceSupportsCarPlay2／DeviceSupportsCarIntegration の3キーを直接書きます。DeviceSupportsCarIntegration は公開仕様で上書き不可とされていますが、直接書き込みで通るかは未検証です。地域・規制モデルには触れません。OFF で純正値へ戻ります",
                 isOn: carPlayStrongBinding
+            )
+            PlainToggle(
+                "CarPlay の強制有効化・強め2（実験）",
+                subtitle: "項目は出たがページが空白だった対策。Telephony 系4キー・運転中の集中モード・Siri・AWDL・AirPlay ミラーリング・セルラーデータ・テザリングの計10キーを CacheExtra と解決できる CacheData スロットの両方に書きます。電話・モバイル通信の表示が増える場合があります（モデムは増えず通信はできません）。異常時は OFF→適用→冷再起動で純正へ戻ります。地域・規制モデル・DeviceClass には触れません",
+                isOn: carPlayStrong2Binding
             )
             ForEach(carPlayDiagnosticLines(), id: \.self) { line in
                 Text(line)
@@ -606,7 +678,10 @@ struct FeatureCatalogView: View {
                 Label("CarPlay 診断をコピー", systemImage: "doc.on.doc")
                     .font(.caption)
             }
-            Text("試し方：まず標準だけ ON→適用→冷再起動→設定→一般に CarPlay が出るか確認。出なければ強めも ON→適用→冷再起動。車載機接続は有線から試してください。ダメな場合は診断コピーと、設定画面のスクショを送ってください")
+            Text("試し方：標準＋強め＋強め2を全部 ON→「適用」→差分確認→冷再起動（電源オフ→オン）→設定→一般→CarPlay でページに中身（「利用可能な車」等）が出るか確認。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("車載機接続テスト：①車側で CarPlay を有効化（車の設定で Apple CarPlay／スマートフォン連携をオン）②Siri・Bluetooth・Wi-Fi をオン③まず有線：CarPlay 対応 USB ポートへデータ通信できるケーブルで接続し、iPad のロックを解除して許可ダイアログが出たら許可④反応が無ければ車画面の CarPlay ロゴをタップ⑤ワイヤレスは車をペアリングモードにして設定→一般→CarPlay→「利用可能な車」から選択。反応なしの場合は、設定ページのスクショと「CarPlay 診断をコピー」を送ってください")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

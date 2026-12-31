@@ -21,6 +21,11 @@ Bundle ID・App Group・純正バックアップは引き継ぎます（上書�
   容量分析・重複検出・ハッシュ計算・Tweakプロファイル・端末診断・PureKFDリポジトリ閲覧
   （Cardboard／WQFiles／M7C10系）、代替アイコン切替、
   監視モード切替（Regitela系、危険項目解錠＋二重確認＋変更前バックアップ＋復元導線）
+- 2.0.2 でステータスバー上書きを iOS 27 形式（StatusBarOverrides.archive）へ移行し
+  VPN アイコン非表示が実機成功。CarPlay は標準＋強めで設定項目が出現（ページは空白）
+- 2.1.0 で CarPlay 強め2（Telephony 系・運転中の集中モード・Siri・AWDL・
+  AirPlay ミラーリング・セルラーデータ・テザリングの10キー、CacheExtra＋
+  解決できる CacheData スロット両書き）と診断拡張・車載機接続手順案内を追加
 
 上流: https://github.com/Kianuni/Erosion-CN
 ライセンス: GPL-3.0（LICENSE 参照）
@@ -130,7 +135,7 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | Feature Flags | 3 | `/var/preferences/FeatureFlags` が必要で認可範囲外 | 不要 |
 | AI Enabler | 1/3 | Gestalt フラグ部分は分類1。eligibility 部分は `/var/db/eligibilityd` が必要で利用不可。M5 は純正対応 | 要 |
 | 機種偽装 | 1 | ProductType ピッカー（iPad Pro M5 11/13インチ Wi-Fi／セルラー iPad17,1〜17,4、M4、M2）。危険項目解錠時のみ、Face ID / Wi-Fi 破損警告付き。セルラー偽装でもモデム／eSIM は増えずモバイル通信は使えない | 要 |
-| CarPlay 強制有効化（追加要望） | 1（実験） | StarkCapability `L+KOzmOzO5DiJUZl21QGVg`＋DeviceSupportsCarPlay2 スロットを有効化。iPad は純正非対応で、設定表示・車載機接続は実機未確認。DeviceSupportsCarIntegration は上書き不可 | 要 |
+| CarPlay 強制有効化（追加要望） | 1（実験） | 標準=StarkCapability＋DeviceSupportsCarPlay2 スロット、強め=＋CacheExtra 3キー直接。2.0.2実機で設定→一般に CarPlay 項目出現（ページ空白）。2.1.0で強め2（Telephony系等10キー両書き）・診断拡張・接続手順案内を追加。車載機接続は実機未確認 | 要 |
 | テンプレート（カスタム操作・ファイル編集） | 2 | プリセット適用＋JSON テンプレート取り込み（対象は到達可能な plist のみ、値型検証、差分プレビュー、バックアップ、ロールバック）。partial restore 形式は受け付けない | 要 |
 | 監視モード有効化 | 2（危険） | 2.0.0で危険項目解錠＋二重確認＋変更前バックアップ＋復元導線付きで実装。アクティベーション無限ループ（403）の危険を明記し、MDM管理下では無効 | 要 |
 | ファイルビューア（16進／SQLite／Mach-O、1.2.0） | 2 | 16進は先頭4MBまで表示・オフセットジャンプ付き。SQLite は複製経由の読み取り専用でテーブル→行（最大200行）。Mach-O は自前パーサ（fat/thin、セグメント・依存ライブラリ・rpath・UUID・platform/minOS/SDK・暗号化・install name・署名 identifier/Team ID/entitlements） | 要 |

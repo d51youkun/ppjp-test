@@ -279,6 +279,21 @@ enum MGKey {
     // CacheExtra に直接書く経路は未検証のため CarPlay 強めプリセットで試せるようにする。
     // ハッシュは MD5("MGCopyAnswer"+キー名) の base64（Stark/CarPlay2 の既知値で検証済み）。
     static let carIntegration = "XFtUsQP3AyqT4CazSb5VCw" // DeviceSupportsCarIntegration
+    // CarPlay 強め2（2.1.0）: 設定項目は出たがページが空白だったため、
+    // CarPlay 設定ページ／carkitd 側が前提にしそうな能力キーを追加で試す。
+    // キー名は公開 gestalt_query 一覧にある実在キーで、ハッシュは
+    // MD5("MGCopyAnswer"+キー名) の base64（既知キーで検証済みの式）。
+    static let telephony = "4CQ7lOLjfmXp1J350TNTUQ" // TelephonyCapability
+    static let cellularTelephony = "ebyBs0j3KAquBsgcfrNZIg" // CellularTelephonyCapability
+    static let systemTelephonyAnyKind = "jaHzwmQrBwNlt5n0dOa7DA" // SystemTelephonyOfAnyKindCapability
+    static let telephonyOverUSB = "YiUtBQygkHRhLcdO3LFB4A" // DeviceSupportsTelephonyOverUSB
+    static let doNotDisturbWhileDriving = "Kq9K9xqDoUiUP7JEfg+pNw" // DeviceSupportsDoNotDisturbWhileDriving
+    static let assistantCapability = "BfM9558OSUj9vu/OmyjLnw" // AssistantCapability (Siri)
+    static let awdlCapability = "XI87Zkcr5j1B/p2dom/B6A" // AWDLCapability
+    static let airplayMirroring = "MWJNrFKpHkBEm8jAdJf1xw" // AirplayMirroringCapability
+    static let cellularDataCapability = "k0rC7smY1sjVXxjCLHVeJA" // CellularDataCapability
+    static let tetheringCapability = "xSh3mf5+Zuoz6xhxEah0zQ" // DeviceSupportsTethering
+    static let supportedDeviceFamilies = "9MZ5AdH43csAUajl/dU+IQ" // SupportedDeviceFamilies（診断のみ）
     static let touchDelivery120Hz = "2OK50OGmkXM1ospsh766WQ"
     static let hearingAidEQ = "SMgTCc2v9AU2ziIHRX8qww"
     static let hearingAidLE = "RyXm3yMC4ejlFvwlEI509w"
