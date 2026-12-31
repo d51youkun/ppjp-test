@@ -161,6 +161,10 @@ struct GestaltPlusHomeView: View {
     @State private var revertedNote = ""
     @State private var pendingReapplyDiff: [String]? = nil
     @State private var persistenceChecked = false
+    // 一括適用（2.2.0）
+    @State private var pendingCount = 0
+    @State private var pendingBatchDiff: [String]? = nil
+    @State private var batchNote = ""
 
     private var filtered: [GestaltPlusDestination] {
         let all = GestaltPlusDestination.allCases
@@ -186,6 +190,33 @@ struct GestaltPlusHomeView: View {
                 Text("端末の状態")
             } footer: {
                 Text("Gestalt+ \(AppInfo.appVersion)（build \(AppInfo.appBuild)）— Erosion日本語版の集大成。Bundle IDとバックアップは引き継ぎます。")
+            }
+
+            Section {
+                if pendingCount > 0 {
+                    Label("未適用の変更 \(pendingCount) 件", systemImage: "tray.full.fill")
+                        .foregroundStyle(.blue)
+                        .font(.subheadline.weight(.semibold))
+                    Button {
+                        prepareBatchApply()
+                    } label: {
+                        Label("全部まとめて適用（差分確認つき）", systemImage: "checkmark.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Label("未適用の変更はありません", systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                }
+                if !batchNote.isEmpty {
+                    Text(batchNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("一括適用")
+            } footer: {
+                Text("各タブでトグルや選択を変更すると未適用の変更として溜まります。ここから1回で全部適用できます（差分プレビュー→確認→マージ書き込み）。適用した状態は希望状態として保存されます。個別画面の即時適用ボタンも残っています。")
             }
 
             Section {
@@ -277,7 +308,21 @@ struct GestaltPlusHomeView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .onAppear { checkPersistence() }
+        .onAppear {
+            pendingCount = PendingApply.pendingCount()
+            checkPersistence()
+        }
+        .alert("全部まとめて適用しますか？", isPresented: Binding(
+            get: { pendingBatchDiff != nil },
+            set: { if !$0 { pendingBatchDiff = nil } })) {
+            Button("キャンセル", role: .cancel) { pendingBatchDiff = nil }
+            Button("全部適用する") {
+                pendingBatchDiff = nil
+                performBatchApply()
+            }
+        } message: {
+            Text((pendingBatchDiff ?? []).joined(separator: "\n"))
+        }
         .alert("全部再適用しますか？", isPresented: Binding(
             get: { pendingReapplyDiff != nil },
             set: { if !$0 { pendingReapplyDiff = nil } })) {
@@ -288,6 +333,33 @@ struct GestaltPlusHomeView: View {
             }
         } message: {
             Text((pendingReapplyDiff ?? []).joined(separator: "\n"))
+        }
+    }
+
+    // MARK: - 一括適用（2.2.0）
+
+    private func prepareBatchApply() {
+        let lines = PendingApply.pendingSummaryLines()
+        if lines.isEmpty {
+            batchNote = "未適用の変更はありません"
+            pendingCount = 0
+            return
+        }
+        pendingBatchDiff = ["未適用の変更 \(PendingApply.pendingCount()) 件:"]
+            + lines
+            + ["確認後にマージ書き込みで一括反映します。反映には Respring／冷再起動が必要な項目があります。"]
+    }
+
+    private func performBatchApply() {
+        Task {
+            let gestaltResult = await PendingApply.applyGestalt()
+            let statusBarResult = await PendingApply.applyStatusBar()
+            await MainActor.run {
+                batchNote = [gestaltResult.1, statusBarResult.1]
+                    .joined(separator: "／")
+                pendingCount = PendingApply.pendingCount()
+                checkPersistence()
+            }
         }
     }
 

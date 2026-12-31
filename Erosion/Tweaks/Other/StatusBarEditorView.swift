@@ -946,6 +946,10 @@ struct ArchiveStatusBarEditorView: View {
         }
         .navigationTitle("ステータスバー編集")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: config) { _, newConfig in
+            // 一括適用（2.2.0）: 変更を未適用として溜める
+            PendingApply.saveStatusBarPending(newConfig)
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
@@ -1209,10 +1213,7 @@ struct ArchiveStatusBarEditorView: View {
             return
         }
         appendLog("書き込み＋読回検証 成功")
-        if let encoded = try? JSONEncoder().encode(config) {
-            try? encoded.write(to: Self.configURL, options: .atomic)
-            mgExcludeFromCloudBackup(Self.configURL)
-        }
+        PendingApply.markStatusBarApplied(config)
         diagnosticLines = describeArchive(data)
         fileExists = true
         Haptic.shared.notify(.success)

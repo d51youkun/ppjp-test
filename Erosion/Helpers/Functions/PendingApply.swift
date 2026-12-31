@@ -1,0 +1,191 @@
+//
+//  PendingApply.swift
+//  Gestalt+ 2.2.0 — 一括適用（未適用の変更を溜めて1回で全部適用）
+//
+//  各タブで変更した内容は「未適用の変更」として溜まり、ホームの
+//  一括適用バーから差分プレビュー→確認→マージ書き込みで一括反映する。
+//  - Gestalt キー系: GestaltStore のステージング（mgCurrentDict）と
+//    実機状態の差分を未適用として数える。
+//  - ステータスバー: 設定変更のたびに pending JSON へ保存し、
+//    最後に適用した設定（applied JSON）との差分を未適用とする。
+//  一括適用した状態は希望状態プロファイルへ保存される。
+//
+
+import Foundation
+
+enum PendingApply {
+    // MARK: - ステータスバー
+
+    static var statusBarPendingURL: URL {
+        URL.documentsDirectory.appendingPathComponent("StatusBarArchiveConfig.json")
+    }
+    static var statusBarAppliedURL: URL {
+        URL.documentsDirectory.appendingPathComponent("StatusBarArchiveConfig.applied.json")
+    }
+
+    static func saveStatusBarPending(_ config: SBArchiveConfig) {
+        if let encoded = try? JSONEncoder().encode(config) {
+            try? encoded.write(to: statusBarPendingURL, options: .atomic)
+            mgExcludeFromCloudBackup(statusBarPendingURL)
+        }
+    }
+
+    static func markStatusBarApplied(_ config: SBArchiveConfig) {
+        saveStatusBarPending(config)
+        if let encoded = try? JSONEncoder().encode(config) {
+            try? encoded.write(to: statusBarAppliedURL, options: .atomic)
+            mgExcludeFromCloudBackup(statusBarAppliedURL)
+        }
+    }
+
+    static func statusBarPendingConfig() -> SBArchiveConfig? {
+        guard let saved = try? Data(contentsOf: statusBarPendingURL),
+              let config = try? JSONDecoder().decode(SBArchiveConfig.self, from: saved) else {
+            return nil
+        }
+        return config
+    }
+
+    /// ステータスバーの未適用変更があるか。
+    /// applied 記録が無い初回は現在設定を適用済み基準として記録し、0件扱い。
+    static func statusBarHasPending() -> Bool {
+        guard let pending = statusBarPendingConfig() else { return false }
+        guard let appliedData = try? Data(contentsOf: statusBarAppliedURL),
+              let applied = try? JSONDecoder().decode(SBArchiveConfig.self, from: appliedData) else {
+            markStatusBarApplied(pending)
+            return false
+        }
+        return pending != applied
+    }
+
+    static func statusBarPendingSummary() -> String? {
+        guard statusBarHasPending(), let config = statusBarPendingConfig() else {
+            return nil
+        }
+        var parts: [String] = []
+        if config.networkTypeEnabled {
+            parts.append("通信表示=\(StatusBarArchive.networkLabel(forType: config.cellularType))")
+        }
+        if config.hideVPN { parts.append("VPN非表示") }
+        if config.carrierOn { parts.append("キャリア名=\(config.carrier)") }
+        if config.gsmOn { parts.append("セルラー電波=\(config.gsmBars)本") }
+        if config.wifiOn { parts.append("Wi-Fi電波=\(config.wifiBars)本") }
+        if config.batteryOn { parts.append("バッテリー=\(config.battery)%") }
+        if config.timeOn { parts.append("時刻=\(config.time)") }
+        if parts.isEmpty { parts.append("ステータスバー設定の変更") }
+        return "ステータスバー: " + parts.joined(separator: "、")
+    }
+
+    /// ステータスバー pending 設定を archive へ書き込む（検証＋読回＋ロールバック）。
+    static func applyStatusBar() async -> (Bool, String) {
+        guard let config = statusBarPendingConfig() else {
+            return (true, "ステータスバー変更なし")
+        }
+        guard config.hasAnyOverride else {
+            markStatusBarApplied(config)
+            return (true, "ステータスバー変更なし")
+        }
+        guard let data = StatusBarArchive.data(from: config) else {
+            return (false, "ステータスバー archive を作れませんでした")
+        }
+        if let problem = StatusBarArchive.validateForSystem(data) {
+            return (false, "ステータスバー検証失敗: \(problem)")
+        }
+        _ = await wq.grantAccessAsync(
+            path: "/private/var/mobile/Library/SpringBoard", requireWrite: true)
+        let targetURL = URL(fileURLWithPath: StatusBarArchive.path)
+        let previous = try? Data(contentsOf: targetURL)
+        let res = writeFileAtomically(data, to: targetURL, createIfMissing: true)
+        guard res.0 else { return (false, "ステータスバー書き込み失敗: \(res.1)") }
+        guard (try? Data(contentsOf: targetURL)) == data else {
+            if let previous {
+                _ = writeFileAtomically(previous, to: targetURL, createIfMissing: true)
+            } else {
+                try? FileManager.default.removeItem(at: targetURL)
+            }
+            return (false, "ステータスバー読回検証失敗のため戻しました")
+        }
+        markStatusBarApplied(config)
+        return (true, "ステータスバーを適用しました（反映には Respring が必要です）")
+    }
+
+    // MARK: - Gestalt キー系
+
+    static func liveDict() -> NSDictionary? {
+        guard let data = try? Data(contentsOf: MGURL.fsGestaltURL),
+              let dict = (try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil)) as? NSDictionary else {
+            return nil
+        }
+        return dict
+    }
+
+    /// ステージング中の Gestalt 変更差分（実機状態との比較）。
+    static func gestaltPendingDiffs() -> [MGDiffItem] {
+        let staged = GestaltStore.shared.mgCurrentDict
+        guard staged.count > 0, let live = liveDict() else { return [] }
+        return mgComputeDiff(from: live, to: staged)
+    }
+
+    /// ステージング中の Gestalt 変更をマージ書き込みで適用する。
+    static func applyGestalt() async -> (Bool, String) {
+        let staged = GestaltStore.shared.mgCurrentDict
+        guard staged.count > 0, let live = liveDict() else {
+            return (true, "Gestalt 変更なし")
+        }
+        let diffs = mgComputeDiff(from: live, to: staged)
+        guard !diffs.isEmpty else { return (true, "Gestalt 変更なし") }
+        // ステージングの CacheExtra を現在の実機状態へマージする。
+        // CacheData はステージング側で変わっている場合のみ採用する。
+        guard let liveData = try? PropertyListSerialization.data(
+                fromPropertyList: live, format: .binary, options: 0),
+              let candidate = (try? PropertyListSerialization.propertyList(
+                from: liveData, options: [.mutableContainersAndLeaves],
+                format: nil)) as? NSMutableDictionary,
+              let candidateExtra = candidate["CacheExtra"] as? NSMutableDictionary,
+              let stagedExtra = staged["CacheExtra"] as? NSDictionary else {
+            return (false, "Gestalt 候補を作れませんでした")
+        }
+        for key in stagedExtra.allKeys {
+            guard let k = key as? String else { continue }
+            candidateExtra[k] = stagedExtra[k]
+        }
+        if let stagedCache = staged["CacheData"] as? Data,
+           stagedCache != (live["CacheData"] as? Data) {
+            candidate["CacheData"] = stagedCache
+        }
+        _ = await wq.grantAccessAsync(
+            path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+        guard let data = try? PropertyListSerialization.data(
+            fromPropertyList: candidate, format: .binary, options: 0) else {
+            return (false, "Gestalt 候補を直列化できませんでした")
+        }
+        let res = mgWriteDetailed(data)
+        guard res.0 else { return (false, "Gestalt 書き込み失敗: \(res.1)") }
+        DesiredStateStore.save(candidate: candidate)
+        if let reloaded = liveDict(),
+           let mutable = (try? PropertyListSerialization.propertyList(
+                from: PropertyListSerialization.data(
+                    fromPropertyList: reloaded, format: .binary, options: 0),
+                options: [.mutableContainersAndLeaves], format: nil)) as? NSMutableDictionary {
+            GestaltStore.shared.mgCurrentDict = mutable
+        }
+        return (true, "Gestalt を適用しました（反映には Respring／冷再起動が必要です）")
+    }
+
+    // MARK: - 合計
+
+    static func pendingCount() -> Int {
+        gestaltPendingDiffs().count + (statusBarHasPending() ? 1 : 0)
+    }
+
+    static func pendingSummaryLines() -> [String] {
+        var lines = gestaltPendingDiffs().prefix(20).map {
+            "・Gestalt \($0.label): \($0.beforeText) → \($0.afterText)"
+        }
+        if let sb = statusBarPendingSummary() {
+            lines.append("・\(sb)")
+        }
+        return lines
+    }
+}
