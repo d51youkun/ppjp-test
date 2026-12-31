@@ -36,6 +36,14 @@ Bundle ID・App Group・純正バックアップは引き継ぎます（上書�
   プライバシーインジケーター非表示の実験トグル（マイク／カメラ／
   画面収録、効かない見込みを明記）を追加。ロック画面両端ボタンは
   実機ログで設定構造不在が確定したため利用不可表示に整理
+- Dynamic Island 標準（フラグのみ）は実機確認済み：iPad Pro M5 /
+  iPadOS 27.3 Beta 1 で島が表示された（位置一致は未確認）
+- 2.1.1 でステータスバー通信表示（5G / 5G+ / 5GA / 5G UW / 5G UC /
+  5GE / LTE / LTE-A / LTE+ / 4G / 3G / EDGE / GPRS / 1x / 衛星 /
+  なし / 圏外 / カスタム文字列・実験）変更を追加。archive 形式は
+  cellularEntry の type 値、旧形式は dataNetworkType へ同じ番号で書く。
+  Wi-Fi モデルでも通信表示だけで cellularEntry（電波4本）を書くが、
+  実機で表示が出るかは未確認
 
 上流: https://github.com/Kianuni/Erosion-CN
 ライセンス: GPL-3.0（LICENSE 参照）

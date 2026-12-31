@@ -269,7 +269,7 @@ struct FeatureCatalogView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 PlainToggle("Dynamic Island・標準（実験）",
-                            subtitle: "DeviceSupportsDynamicIsland フラグのみを有効化します（安全側）。iPad では設定表示だけ変わる可能性があります",
+                            subtitle: "DeviceSupportsDynamicIsland フラグのみを有効化します（安全側）。実機確認済み（標準）：iPad Pro M5 / iPadOS 27.3 Beta 1 で島が表示されました。表示位置が希望（横=インカメラ下／縦=トップボタン面中央）と一致するかは未確認です",
                             infoType: .warning, infoTitle: "Dynamic Island について",
                             infoMessage: "非対応機種で島を描かせる公開手法は、対応フラグに加えて画面サブタイプ（ArtworkDeviceSubType）を iPhone 14 Pro 系（2556 等）へ偽装する形です。位置は Gestalt キーでは指定できず、SpringBoard が画面の向きに応じて自動で置きます。希望位置（横向き=インカメラの下、縦向き=トップボタン側の面の真ん中）と一致するかは実機未確認で、ずれる可能性があります。",
                             isOn: store.mgKeyBinding([MGKey.island]))

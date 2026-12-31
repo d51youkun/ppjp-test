@@ -195,12 +195,13 @@ struct LegacyStatusBarEditorView: View {
                                offset: SBLayout.wifiBars, range: 0...3)
                 overrideIntRow(title: "電波強度（セルラーの本数）", bit: SBOverrideBit.gsmBars,
                                offset: SBLayout.gsmBars, range: 0...4)
+                legacyNetworkTypeRow()
                 rawSignalRow(title: "Wi-Fi 電波を数値（dBm）表示", bit: SBOverrideBit.displayRawWifi, rawBit: 2)
                 rawSignalRow(title: "セルラー電波を数値（dBm）表示", bit: SBOverrideBit.displayRawGSM, rawBit: 1)
             } header: {
                 HeaderLabel("クイック操作（VPN・電波）", symbol: "antenna.radiowaves.left.and.right")
             } footer: {
-                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。Wi-Fi モデルではセルラー表示は出ない場合があります。反映には Respring が必要で、右上の「適用」から差分を確認して書き込みます。")
+                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。通信表示（5G 等）は旧形式の dataNetworkType へ同じ番号で書きます。Wi-Fi モデルでの出し方：通信表示に加えてキャリア名とセルラー電波本数も上書きし、アイコン表示／非表示で「セルラー信号」「キャリア名」「データ通信種別」を表示強制にしてください。それでも出ない場合があります（実機未確認）。カスタム文字列は旧形式に対応項目がありません。反映には Respring が必要で、右上の「適用」から差分を確認して書き込みます。")
             }
 
             Section {
@@ -326,6 +327,53 @@ struct LegacyStatusBarEditorView: View {
                     Text("\(title)：\(intValue(offset: offset, in: working))")
                 }
             }
+        }
+        .disabled(!isWritable)
+    }
+
+    /// 通信表示（5G 等）ピッカー（旧形式 dataNetworkType、archive と同じ番号）。
+    @ViewBuilder
+    private func legacyNetworkTypeRow() -> some View {
+        Picker("通信表示（5G 等）", selection: Binding(
+            get: {
+                overrideBitValue(SBOverrideBit.dataNetworkType, in: working)
+                    ? intValue(offset: SBLayout.dataNetworkType, in: working) : -1
+            },
+            set: { value in
+                if value < 0 {
+                    setOverrideBit(SBOverrideBit.dataNetworkType, false, in: &working)
+                } else if value == 98 {
+                    // 圏外: 種別なし＋キャリア名「圏外」＋電波0本
+                    setOverrideBit(SBOverrideBit.dataNetworkType, true, in: &working)
+                    setIntValue(0, offset: SBLayout.dataNetworkType, in: &working)
+                    setOverrideBit(SBOverrideBit.serviceString, true, in: &working)
+                    setTextValue("圏外", offset: SBLayout.serviceString, capacity: 100, in: &working)
+                    setOverrideBit(SBOverrideBit.gsmBars, true, in: &working)
+                    setIntValue(0, offset: SBLayout.gsmBars, in: &working)
+                } else {
+                    setOverrideBit(SBOverrideBit.dataNetworkType, true, in: &working)
+                    setIntValue(value, offset: SBLayout.dataNetworkType, in: &working)
+                }
+            }
+        )) {
+            Text("変更なし").tag(-1)
+            Text("5G").tag(10)
+            Text("5G+").tag(11)
+            Text("5GA").tag(15)
+            Text("5G UW").tag(12)
+            Text("5G UC").tag(13)
+            Text("5GE").tag(7)
+            Text("LTE").tag(6)
+            Text("LTE-A").tag(8)
+            Text("LTE+").tag(9)
+            Text("4G").tag(5)
+            Text("3G").tag(4)
+            Text("EDGE").tag(3)
+            Text("GPRS").tag(2)
+            Text("1x").tag(1)
+            Text("衛星").tag(14)
+            Text("なし").tag(0)
+            Text("圏外").tag(98)
         }
         .disabled(!isWritable)
     }
@@ -583,6 +631,7 @@ struct LegacyStatusBarEditorView: View {
         text("バッテリー詳細", SBOverrideBit.batteryDetailString, SBLayout.batteryDetailString, 150)
         text("パンくず", SBOverrideBit.breadcrumb, SBLayout.breadcrumbTitle, 256)
         num("セルラー信号", SBOverrideBit.gsmBars, SBLayout.gsmBars)
+        lines.append("通信表示：\(overrideBitValue(SBOverrideBit.dataNetworkType, in: data) ? StatusBarArchive.networkLabel(forType: intValue(offset: SBLayout.dataNetworkType, in: data)) : "上書きなし")")
         num("Wi-Fi 信号", SBOverrideBit.wifiBars, SBLayout.wifiBars)
         num("バッテリー容量", SBOverrideBit.batteryCapacity, SBLayout.batteryCapacity)
         for spec in Self.itemSpecs where itemOverrideValue(spec.index, in: data) {
@@ -821,10 +870,49 @@ struct ArchiveStatusBarEditorView: View {
                 toggleText("第2キャリア名", isOn: $config.secondaryCarrierOn, text: $config.secondaryCarrier)
                 toggleStepper("第2セルラー信号の本数", isOn: $config.secondaryGsmOn, value: $config.secondaryGsmBars, range: 0...4)
                 toggleStepper("Wi-Fi 信号の本数", isOn: $config.wifiOn, value: $config.wifiBars, range: 0...3)
+                Picker("通信表示（5G 等）", selection: Binding(
+                    get: { config.networkTypeEnabled ? config.cellularType : -1 },
+                    set: { value in
+                        if value < 0 {
+                            config.networkTypeOn = false
+                        } else {
+                            config.networkTypeOn = true
+                            config.cellularType = value
+                        }
+                    }
+                )) {
+                    Text("変更なし").tag(-1)
+                    Text("5G").tag(10)
+                    Text("5G+").tag(11)
+                    Text("5GA").tag(15)
+                    Text("5G UW").tag(12)
+                    Text("5G UC").tag(13)
+                    Text("5GE").tag(7)
+                    Text("LTE").tag(6)
+                    Text("LTE-A").tag(8)
+                    Text("LTE+").tag(9)
+                    Text("4G").tag(5)
+                    Text("3G").tag(4)
+                    Text("EDGE").tag(3)
+                    Text("GPRS").tag(2)
+                    Text("1x").tag(1)
+                    Text("衛星").tag(14)
+                    Text("なし").tag(0)
+                    Text("圏外").tag(98)
+                    Text("カスタム文字列（実験）").tag(99)
+                }
+                if config.networkTypeEnabled && config.cellularType == 99 {
+                    TextField("カスタム文字列", text: Binding(
+                        get: { config.networkCustomText ?? "" },
+                        set: { config.networkCustomText = $0 }
+                    ))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                }
             } header: {
                 HeaderLabel("電波・キャリア", symbol: "antenna.radiowaves.left.and.right")
             } footer: {
-                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。Wi-Fi モデルではセルラー表示は出ない場合があります。")
+                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。通信表示は cellularEntry の type 値（5G=10、5G+=11、5G UW=12、LTE=6、4G=5、3G=4 等、Facet 公開実装の対応表）で書きます。Wi-Fi モデル（セルラーなし）での出し方：通信表示を選ぶだけで電波4本の cellularEntry を書きますが、キャリア名も一緒に上書きした方が表示が成立しやすい見込みです。Wi-Fi アイコンと同時に出るか、そもそもセルラー表示自体が出るかは実機未確認です。出ない場合は「ログを全部コピー」を送ってください（診断に type 値が残ります）。カスタム文字列は suffixString へ書く実験で、表示されるか未確認です。")
             }
             .disabled(!isWritable)
 
@@ -957,6 +1045,10 @@ struct ArchiveStatusBarEditorView: View {
                     else if v == nil || (v as? String) == "$null" { parts.append("\(k)=null") }
                 }
                 lines.append("\(key) [\(entryClass)]: \(parts.joined(separator: ", "))")
+                if key == "cellularEntry" || key == "secondaryCellularEntry",
+                   let typeNum = resolve(entry["type"]) as? NSNumber {
+                    lines.append("→ \(key) の通信表示: \(StatusBarArchive.networkLabel(forType: typeNum.intValue))（type=\(typeNum.intValue)）")
+                }
             }
         }
         if lines.count == 1 { lines.append("STStatusBarData が見つかりません") }

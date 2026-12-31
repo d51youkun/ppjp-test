@@ -26,6 +26,15 @@ struct SBArchiveConfig: Equatable, Codable {
     var carrierOn = false; var carrier = ""
     var carrierBadgeOn = false; var carrierBadge = ""
     var cellularType = 10
+    // 通信表示（5G 等）変更（2.1.1）。cellularEntry の type フィールドが
+    // 通信種別表示を決める（Facet 公開実装の対応表で確認:
+    // 0=なし 1=1x 2=GPRS 3=EDGE 4=3G 5=4G 6=LTE 7=5GE 8=LTE-A 9=LTE+
+    // 10=5G 11=5G+ 12=5G UW 13=5G UC 14=衛星 15=5GA）。
+    // 98=圏外（type 0＋キャリア名「圏外」＋電波0本）、
+    // 99=カスタム文字列（suffixString へ実験的に書く）。
+    // 旧保存JSONとの互換のため Optional（欠落時は nil=変更なし）。
+    var networkTypeOn: Bool?
+    var networkCustomText: String?
     var secondaryCarrierOn = false; var secondaryCarrier = ""
     var secondaryCarrierBadgeOn = false; var secondaryCarrierBadge = ""
     var timeOn = false; var time = ""
@@ -49,11 +58,38 @@ struct SBArchiveConfig: Equatable, Codable {
         timeOn || batteryOn || gsmOn || secondaryGsmOn || wifiOn || breadcrumbOn ||
         hideVPN || hideLocation || hideRotationLock || hideAlarm ||
         hideRingerSilence || hideQuietMode || hideBluetooth ||
-        hideMicrophone || hideCamera || hideScreenRecording
+        hideMicrophone || hideCamera || hideScreenRecording ||
+        (networkTypeOn ?? false)
     }
+    var networkTypeEnabled: Bool { networkTypeOn ?? false }
 }
 
 enum StatusBarArchive {
+    /// cellularEntry type 値 → 通信表示ラベル（Facet 公開実装の対応表）。
+    static func networkLabel(forType type: Int) -> String {
+        switch type {
+        case 0: return "なし"
+        case 1: return "1x"
+        case 2: return "GPRS"
+        case 3: return "EDGE"
+        case 4: return "3G"
+        case 5: return "4G"
+        case 6: return "LTE"
+        case 7: return "5GE"
+        case 8: return "LTE-A"
+        case 9: return "LTE+"
+        case 10: return "5G"
+        case 11: return "5G+"
+        case 12: return "5G UW"
+        case 13: return "5G UC"
+        case 14: return "衛星"
+        case 15: return "5GA"
+        case 98: return "圏外"
+        case 99: return "カスタム"
+        default: return "不明（\(type)）"
+        }
+    }
+
     static let path = "/private/var/mobile/Library/SpringBoard/StatusBarOverrides.archive"
 
     private static let cellularChain = [
@@ -144,7 +180,7 @@ enum StatusBarArchive {
             return .uid(idx)
         }
 
-        func addCellular(_ carrier: String?, badge: String? = nil, bars: Int?, type: Int = 0) -> Int {
+        func addCellular(_ carrier: String?, badge: String? = nil, bars: Int?, type: Int = 0, suffix: String? = nil) -> Int {
             let clamped = max(0, min(5, bars ?? 4))
             let clampedType = max(0, min(15, type))
             let textRef: BPValue
@@ -152,6 +188,12 @@ enum StatusBarArchive {
                 textRef = .uid(add(.string(String(carrier.prefix(64)))))
             } else {
                 textRef = .uid(0)
+            }
+            let suffixRef: BPValue
+            if let suffix, !suffix.isEmpty {
+                suffixRef = .uid(add(.string(String(suffix.prefix(64)))))
+            } else {
+                suffixRef = .uid(0)
             }
             let badgeRef: BPValue
             if let badge, !badge.isEmpty {
@@ -174,7 +216,7 @@ enum StatusBarArchive {
                 ("sosAvailable", .bool(false)),
                 ("status", .int(5)),
                 ("string", textRef),
-                ("suffixString", .uid(0)),
+                ("suffixString", suffixRef),
                 ("type", .int(clampedType)),
                 ("wifiCallingEnabled", .bool(false)),
                 ("$class", classUID("STStatusBarDataCellularEntry", cellularChain)),
@@ -269,12 +311,28 @@ enum StatusBarArchive {
             return add(.dict(pairs))
         }
 
-        let hasPrimaryCellular = (config.carrierOn && !config.carrier.isEmpty) || config.gsmOn || config.carrierBadgeOn
+        // 通信表示だけ ON でも cellularEntry 自体を書く。Wi-Fi モデル
+        // （セルラーなし）でも表示を成立させるため、キャリア名・電波本数が
+        // 未指定なら電波4本の entry として書く（実機表示は未確認）。
+        let hasPrimaryCellular = (config.carrierOn && !config.carrier.isEmpty) || config.gsmOn || config.carrierBadgeOn || config.networkTypeEnabled
         if hasPrimaryCellular {
-            let name = config.carrierOn ? config.carrier : nil
+            var name = config.carrierOn ? config.carrier : nil
             let badge = config.carrierBadgeOn ? config.carrierBadge : nil
-            let bars = config.gsmOn ? config.gsmBars : nil
-            dataPairs.append(("cellularEntry", .uid(addCellular(name, badge: badge, bars: bars, type: config.cellularType))))
+            var bars = config.gsmOn ? config.gsmBars : nil
+            var type = config.cellularType
+            var suffix: String? = nil
+            if config.networkTypeEnabled {
+                if bars == nil { bars = 4 }
+                if type == 98 { // 圏外
+                    type = 0
+                    if name == nil || name?.isEmpty == true { name = "圏外" }
+                    bars = 0
+                } else if type == 99 { // カスタム文字列（実験）
+                    type = 0
+                    suffix = config.networkCustomText
+                }
+            }
+            dataPairs.append(("cellularEntry", .uid(addCellular(name, badge: badge, bars: bars, type: type, suffix: suffix))))
         }
         if (config.secondaryCarrierOn && !config.secondaryCarrier.isEmpty) || config.secondaryGsmOn || config.secondaryCarrierBadgeOn {
             let name = config.secondaryCarrierOn ? config.secondaryCarrier : nil
