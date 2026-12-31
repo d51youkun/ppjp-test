@@ -901,6 +901,16 @@ struct ArchiveStatusBarEditorView: View {
                     Text("圏外").tag(98)
                     Text("カスタム文字列（実験）").tag(99)
                 }
+                if config.networkTypeEnabled {
+                    Picker("表示方式", selection: Binding(
+                        get: { config.networkMode },
+                        set: { config.networkDisplayMode = $0 }
+                    )) {
+                        Text("キャリア名併記（iPad向け・推奨）").tag(1)
+                        Text("全部入り（第2キャリア・バッジにも併記）").tag(2)
+                        Text("標準（typeのみ）").tag(0)
+                    }
+                }
                 if config.networkTypeEnabled && config.cellularType == 99 {
                     TextField("カスタム文字列", text: Binding(
                         get: { config.networkCustomText ?? "" },
@@ -912,7 +922,7 @@ struct ArchiveStatusBarEditorView: View {
             } header: {
                 HeaderLabel("電波・キャリア", symbol: "antenna.radiowaves.left.and.right")
             } footer: {
-                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。通信表示は cellularEntry の type 値（5G=10、5G+=11、5G UW=12、LTE=6、4G=5、3G=4 等、Facet 公開実装の対応表）で書きます。Wi-Fi モデル（セルラーなし）での出し方：通信表示を選ぶだけで電波4本の cellularEntry を書きますが、キャリア名も一緒に上書きした方が表示が成立しやすい見込みです。Wi-Fi アイコンと同時に出るか、そもそもセルラー表示自体が出るかは実機未確認です。出ない場合は「ログを全部コピー」を送ってください（診断に type 値が残ります）。カスタム文字列は suffixString へ書く実験で、表示されるか未確認です。")
+                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。2.2.0 の実機確認で、iPad Wi-Fi モデルでは cellularEntry の type 値（5G=10、5G+=11 等）だけでは通信表示が出ませんでした。そのため既定の表示方式は「キャリア名併記」です：type に加えて、実際に表示されるキャリア名文字列へ「5G+」等を併記し、電波4本も書きます。キャリア名を設定している場合は「キャリア名 5G+」の形になります。それでも出ない場合は「全部入り」（第2キャリア・バッジ・suffix にも併記）を試してください。出ない場合は「ログを全部コピー」を送ってください（cellularEntry の全フィールドが残ります）。")
             }
             .disabled(!isWritable)
 
@@ -1006,7 +1016,8 @@ struct ArchiveStatusBarEditorView: View {
             "対象: \(Self.filePath)",
             "ファイル存在: \(fileExists) / 書き込み可能: \(isWritable)",
             "状態: \(statusNote)",
-            "--- 診断（読回内容）---"
+            "設定: 通信表示=\(config.networkTypeEnabled ? StatusBarArchive.networkLabel(forType: config.cellularType) : "変更なし") type=\(config.cellularType) 表示方式=\(config.networkMode)（0=標準 1=キャリア名併記 2=全部入り） キャリア名=\(config.carrierOn ? config.carrier : "未設定") 電波=\(config.gsmOn ? "\(config.gsmBars)本" : "未設定")",
+            "--- 診断（読回内容・cellularEntry 全フィールド含む）---"
         ]
         lines.append(contentsOf: diagnosticLines)
         lines.append("--- 操作ログ ---")
@@ -1047,6 +1058,9 @@ struct ArchiveStatusBarEditorView: View {
                     if let s = v as? String { parts.append("\(k)=\"\(s)\"") }
                     else if let n = v as? NSNumber { parts.append("\(k)=\(n)") }
                     else if v == nil || (v as? String) == "$null" { parts.append("\(k)=null") }
+                }
+                if key == "cellularEntry" || key == "secondaryCellularEntry" {
+                    lines.append("--- \(key) 全フィールド ---")
                 }
                 lines.append("\(key) [\(entryClass)]: \(parts.joined(separator: ", "))")
                 if key == "cellularEntry" || key == "secondaryCellularEntry",
