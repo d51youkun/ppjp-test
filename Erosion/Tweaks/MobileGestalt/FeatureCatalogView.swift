@@ -46,6 +46,9 @@ struct FeatureCatalogView: View {
     @State private var ogProductType = ""
     /// Dynamic Island 強め（画面サブタイプ偽装）。危険項目解錠時のみ。
     @AppStorage("catalogDynamicIslandStrong") private var dynamicIslandStrong = false
+    /// Dynamic Island 位置調整実験（2.1.1）: 画面サブタイプ選択。
+    /// 0=標準（純正サブタイプのまま）。それ以外は iPhone 系サブタイプ偽装。
+    @AppStorage("catalogDynamicIslandSubtype") private var dynamicIslandSubtype = 0
     @State private var ogArtworkSubtype = 0
     @State private var currentArtworkSubtype = 0
     @State private var ogDeviceName = ""
@@ -269,27 +272,36 @@ struct FeatureCatalogView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 PlainToggle("Dynamic Island・標準（実験）",
-                            subtitle: "DeviceSupportsDynamicIsland フラグのみを有効化します（安全側）。実機確認済み（標準）：iPad Pro M5 / iPadOS 27.3 Beta 1 で島が表示されました。表示位置が希望（横=インカメラ下／縦=トップボタン面中央）と一致するかは未確認です",
+                            subtitle: "DeviceSupportsDynamicIsland フラグのみを有効化します（安全側）。実機確認済み（標準）：iPad Pro M5 / iPadOS 27.3 Beta 1 で島が表示されました。ただし横向きでは画面上端中央に細いピル状で半分切れたように表示され、希望位置（横=インカメラの下に収まる／縦=トップボタン面中央）とは一致していません",
                             infoType: .warning, infoTitle: "Dynamic Island について",
                             infoMessage: "非対応機種で島を描かせる公開手法は、対応フラグに加えて画面サブタイプ（ArtworkDeviceSubType）を iPhone 14 Pro 系（2556 等）へ偽装する形です。位置は Gestalt キーでは指定できず、SpringBoard が画面の向きに応じて自動で置きます。希望位置（横向き=インカメラの下、縦向き=トップボタン側の面の真ん中）と一致するかは実機未確認で、ずれる可能性があります。",
                             isOn: store.mgKeyBinding([MGKey.island]))
-                PlainToggle("Dynamic Island・強め（実験・危険）",
-                            subtitle: dangerUnlock
-                                ? "対応フラグに加え、画面サブタイプを 2556（iPhone 14 Pro）へ偽装します。表示崩れ・レイアウト崩壊・ブートループの危険があります。異常時はワンタップ復元／キャッシュ再構築で戻してください。位置指定はできず、SpringBoard の自動配置任せです（横=インカメラ下／縦=トップボタン面中央になるかは実機未確認）"
-                                : "ガード中：下の「危険項目の解錠」を ON にした場合のみ変更できます",
-                            isOn: $dynamicIslandStrong)
+                Picker("Dynamic Island・位置調整（実験・危険）", selection: $dynamicIslandSubtype) {
+                    Text("標準（純正サブタイプ・上端中央に半分切れて表示）").tag(0)
+                    Text("2556（iPhone 14 Pro）").tag(2556)
+                    Text("2796（iPhone 14 Pro Max）").tag(2796)
+                    Text("2976（iPhone 15 Pro Max）").tag(2976)
+                    Text("2622（iPhone 16 Pro）").tag(2622)
+                    Text("2868（iPhone 16 Pro Max）").tag(2868)
+                    Text("2736（iPhone Air）").tag(2736)
+                }
                 .disabled(!dangerUnlock)
-                Text("診断：DeviceSupportsDynamicIsland=\(store.isEnabled([MGKey.island]) ? "true" : "false") / 画面サブタイプ 現在=\(currentArtworkSubtype) 純正=\(ogArtworkSubtype) / 強め=\(dynamicIslandStrong ? "ON（適用で2556）" : "OFF")")
+                Text(dangerUnlock
+                     ? "位置調整実験：画面サブタイプ（ArtworkDeviceSubType）を iPhone 系へ偽装します。島の描画位置・大きさはサブタイプと SpringBoard の自動配置で決まり、座標を直接指定するキーは公開仕様にありません。希望位置（横=インカメラの下／縦=トップボタン面中央）に収まるかは実機未確認です。表示崩れ・レイアウト崩壊・ブートループの危険があります。異常時は標準へ戻して適用→冷再起動、またはワンタップ復元／キャッシュ再構築で戻してください"
+                     : "ガード中：下の「危険項目の解錠」を ON にした場合のみ位置調整（画面サブタイプ偽装）を変更できます")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                Text("診断：DeviceSupportsDynamicIsland=\(store.isEnabled([MGKey.island]) ? "true" : "false") / 画面サブタイプ 現在=\(currentArtworkSubtype) 純正=\(ogArtworkSubtype) / 位置調整=\(dynamicIslandSubtype == 0 ? "標準" : "\(dynamicIslandSubtype)")")
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle(.secondary)
                 Button {
-                    UIPasteboard.general.string = "Gestalt+ Dynamic Island 診断\nDeviceSupportsDynamicIsland: \(store.isEnabled([MGKey.island]))\nArtworkDeviceSubType 現在: \(currentArtworkSubtype) 純正: \(ogArtworkSubtype)\n強め: \(dynamicIslandStrong)"
+                    UIPasteboard.general.string = "Gestalt+ Dynamic Island 診断\nDeviceSupportsDynamicIsland: \(store.isEnabled([MGKey.island]))\nArtworkDeviceSubType 現在: \(currentArtworkSubtype) 純正: \(ogArtworkSubtype)\n位置調整サブタイプ選択: \(dynamicIslandSubtype)"
                     Haptic.shared.notify(.success)
                 } label: {
                     Label("Dynamic Island 診断をコピー", systemImage: "doc.on.doc")
                         .font(.caption)
                 }
-                Text("試し方：まず標準だけ ON→適用→冷再起動→音楽再生やタイマー等の Live Activity で島が出るか横向き・縦向き両方で確認。出なければ危険項目を解錠して強めも ON→適用→冷再起動で再確認。位置が希望（横=インカメラの下、縦=トップボタンのある面の真ん中）と合うかスクショで送ってください")
+                Text("試し方：標準で島は出ますが横向きでは上端中央に半分切れて表示されます（実機確認済み）。位置調整は危険項目を解錠してサブタイプを1つ選び→適用→冷再起動→音楽／タイマーで横向き・縦向き両方の位置をスクショ確認。合わなければ別のサブタイプか標準へ戻してください。結果と診断コピーを送ってください")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -619,9 +631,9 @@ struct FeatureCatalogView: View {
                 .font(.caption)
                 .foregroundStyle(.orange)
             PlainToggle(
-                "セルラー完全偽装・強め（実験）",
+                "セルラー完全偽装・強め（実験・実機では何も変わらなかった）",
                 subtitle: dangerUnlock
-                    ? "標準（ProductType のみ）に加え、\(cellularProductType) への偽装と Telephony／CellularData／HasBaseband／APN／CellBroadcast／4G／テザリング等の能力キー一式（kebab-case 形式含む16キー）を CacheExtra と解決できる CacheData スロットの両方に書きます。狙いは設定の「モバイル通信」項目・eSIM 追加画面・機内モード／モバイルデータ表示・ステータスバーのセルラー表示です。警告：Face ID／Wi-Fi／Siri AI が壊れる場合があります。モデム／eSIM ハードは増えないため実際の通信はできません。地域・規制モデルには触れません。OFF→適用→冷再起動で純正（\(ogProductType)＋関連キー削除）へ戻ります"
+                    ? "実機確認済み：iPad Pro M5（Wi-Fi モデル）で強めを適用しても何も変わらず、「モバイル通信」項目も出ませんでした。設定アプリの表示判定は Gestalt の能力キーだけでは決まらず、ベースバンド／CoreTelephony 側の実在判定が前提になっている可能性が高いです。実験として残していますが、表示が増える見込みは薄いです。内容：\(cellularProductType) への偽装と Telephony／CellularData／HasBaseband／APN／CellBroadcast／4G／テザリング等の能力キー一式（16キー）を CacheExtra と CacheData スロット両方に書きます。警告：Face ID／Wi-Fi／Siri AI が壊れる場合があります。モデム／eSIM は増えず通信はできません。地域・規制モデルには触れません。OFF→適用→冷再起動で純正へ戻ります。5G 表示が欲しい場合はステータスバー編集の通信表示を使ってください（セルラー偽装は前提にしません）"
                     : "ガード中：下の「危険項目の解錠」を ON にした場合のみ変更できます",
                 isOn: cellularStrongBinding
             )
@@ -638,7 +650,7 @@ struct FeatureCatalogView: View {
                 Label("セルラー偽装 診断をコピー", systemImage: "doc.on.doc")
                     .font(.caption)
             }
-            Text("試し方：危険項目を解錠→強め ON→「適用」→差分確認→冷再起動（電源オフ→オン）→設定に「モバイル通信」が出るか、設定→一般→情報の機種表示、Face ID・Wi-Fi・Siri AI が無事か確認。異常時は強め OFF→適用→冷再起動（またはワンタップ復元）。結果と「セルラー偽装 診断をコピー」を送ってください")
+            Text("実機結果：強め適用後も何も変わりませんでした（モバイル通信項目なし）。再試行する場合は危険項目を解錠→強め ON→適用→冷再起動→診断コピー提出。異常時は強め OFF→適用→冷再起動（またはワンタップ復元）。なお実機スクショでステータスバー右上にセルラー電波アイコンが見えた件は、ステータスバー編集の電波本数 entry 由来の可能性があり、セルラー偽装の効果とは切り分けが必要です")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -1076,11 +1088,14 @@ struct FeatureCatalogView: View {
             cacheExtra[MGKey.prodType] = ogProductType
         }
 
-        // Dynamic Island 強め（2.1.0）: 解錠＋明示 ON のときだけ
-        // 画面サブタイプを 2556（iPhone 14 Pro）へ偽装する。
+        // Dynamic Island 位置調整（2.1.1）: 解錠＋サブタイプ選択時のみ
+        // 画面サブタイプを iPhone 系（2556 等）へ偽装する。
         // それ以外は純正サブタイプへ固定し、残留させない。
-        if dangerUnlock, dynamicIslandStrong {
-            artwork["ArtworkDeviceSubType"] = 2556
+        // 旧「強め」ON が残っている場合は 2556 として扱う。
+        let diSubtype = dynamicIslandSubtype != 0 ? dynamicIslandSubtype
+            : (dynamicIslandStrong ? 2556 : 0)
+        if dangerUnlock, diSubtype != 0 {
+            artwork["ArtworkDeviceSubType"] = diSubtype
             cacheExtra[MGKey.island] = true
         } else if ogArtworkSubtype > 0 {
             artwork["ArtworkDeviceSubType"] = ogArtworkSubtype
