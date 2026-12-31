@@ -1,5 +1,0 @@
-DOWNLOAD_URL: https://d.kuku.lu/44dhcvet7
-https://github.com/d51youkun/ppjp-test/releases/tag/gestalt-plus-v2.0.1
--rw-r--r--  1 runner  staff  4731699 Dec 30 12:24 GestaltPlus_v2.0.1.ipa
-0f0e610f49d19f725b192684a94b606a4f944f0993aaa87363b5d9d6ddb37a1c  GestaltPlus_v2.0.1.ipa
-2026-12-30T12:25:03Z

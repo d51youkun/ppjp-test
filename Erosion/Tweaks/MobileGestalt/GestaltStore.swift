@@ -275,6 +275,10 @@ enum MGKey {
     static let aodFlipbook = "aoJSd/MXk7M40NgXTM6x+g"
     static let carPlay2 = "PR+xeEtTAiUN0R25+EYGfw"
     static let stark = "L+KOzmOzO5DiJUZl21QGVg" // StarkCapability (CarPlay)
+    // DeviceSupportsCarIntegration。公開キー一覧では non-overrideable とされるが、
+    // CacheExtra に直接書く経路は未検証のため CarPlay 強めプリセットで試せるようにする。
+    // ハッシュは MD5("MGCopyAnswer"+キー名) の base64（Stark/CarPlay2 の既知値で検証済み）。
+    static let carIntegration = "XFtUsQP3AyqT4CazSb5VCw" // DeviceSupportsCarIntegration
     static let touchDelivery120Hz = "2OK50OGmkXM1ospsh766WQ"
     static let hearingAidEQ = "SMgTCc2v9AU2ziIHRX8qww"
     static let hearingAidLE = "RyXm3yMC4ejlFvwlEI509w"

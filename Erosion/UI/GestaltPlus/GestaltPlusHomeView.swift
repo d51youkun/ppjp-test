@@ -301,6 +301,7 @@ struct GestaltPlusCreditsView: View {
         ("Erosion 本家", "jailbreakdotparty", "GPL-3.0"),
         ("Erosion-CN", "Kianuni", "GPL-3.0（土台）"),
         ("GestaltX", "huami1314 / huamidev", "GPL-3.0"),
+        ("Facet", "huami1314 / huamidev", "GPL-3.0（iOS 27 ステータスバー archive 形式）"),
         ("GestaltEdit", "frs0n", "GPL-3.0"),
         ("WorstGestalt", "GoldensHQ", "公開ソース（仕様参照）"),
         ("Terrain", "nxtcoreee3", "ライセンス不明のため仕様参照のみ"),

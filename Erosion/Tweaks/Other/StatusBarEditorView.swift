@@ -43,7 +43,7 @@ private enum SBLayout {
     static let secondaryDataNetworkType = 2100 // uint
     static let batteryCapacity = 2104     // int
     static let batteryDetailString = 2112 // char[150]
-    static let displayRawBits = 2532      // bit0=GSMSignal, bit1=WifiSignal
+    static let displayRawBits = 2532      // bit0=BluetoothConnected, bit1=GSMSignal, bit2=WifiSignal
     static let breadcrumbTitle = 2544     // char[256]
     static let personName = 3056          // char[100]
     static let primaryBadgeString = 3172  // char[100]
@@ -77,7 +77,22 @@ private struct SBItemSpec: Identifiable {
     var id: Int { index }
 }
 
+// Gestalt+ 2.0.2: iOS 27+ では SpringBoard は旧 statusBarOverrides 構造体を読まず、
+// StatusBarOverrides.archive (NSKeyedArchiver binary plist) を読む。
+// そのため iOS 27+ では archive 形式の画面を出し、旧形式は iOS 26 以下専用にした。
+// これが「VPNアイコン非表示などが反映されない」真因だった。
+
 struct StatusBarEditorView: View {
+    var body: some View {
+        if #available(iOS 27.0, *) {
+            ArchiveStatusBarEditorView()
+        } else {
+            LegacyStatusBarEditorView()
+        }
+    }
+}
+
+struct LegacyStatusBarEditorView: View {
     @EnvironmentObject private var mgr: ErosionManager
 
     private static let dirPath = "/private/var/mobile/Library/SpringBoard"
@@ -180,8 +195,8 @@ struct StatusBarEditorView: View {
                                offset: SBLayout.wifiBars, range: 0...3)
                 overrideIntRow(title: "電波強度（セルラーの本数）", bit: SBOverrideBit.gsmBars,
                                offset: SBLayout.gsmBars, range: 0...4)
-                rawSignalRow(title: "Wi-Fi 電波を数値（dBm）表示", bit: SBOverrideBit.displayRawWifi, rawBit: 1)
-                rawSignalRow(title: "セルラー電波を数値（dBm）表示", bit: SBOverrideBit.displayRawGSM, rawBit: 0)
+                rawSignalRow(title: "Wi-Fi 電波を数値（dBm）表示", bit: SBOverrideBit.displayRawWifi, rawBit: 2)
+                rawSignalRow(title: "セルラー電波を数値（dBm）表示", bit: SBOverrideBit.displayRawGSM, rawBit: 1)
             } header: {
                 HeaderLabel("クイック操作（VPN・電波）", symbol: "antenna.radiowaves.left.and.right")
             } footer: {
@@ -220,8 +235,8 @@ struct StatusBarEditorView: View {
                                offset: SBLayout.batteryCapacity, range: 0...100)
                 overrideIntRow(title: "データ通信種別", bit: SBOverrideBit.dataNetworkType,
                                offset: SBLayout.dataNetworkType, range: 0...12)
-                rawSignalRow(title: "セルラー信号を数値表示", bit: SBOverrideBit.displayRawGSM, rawBit: 0)
-                rawSignalRow(title: "Wi-Fi 信号を数値表示", bit: SBOverrideBit.displayRawWifi, rawBit: 1)
+                rawSignalRow(title: "セルラー信号を数値表示", bit: SBOverrideBit.displayRawGSM, rawBit: 1)
+                rawSignalRow(title: "Wi-Fi 信号を数値表示", bit: SBOverrideBit.displayRawWifi, rawBit: 2)
             } header: {
                 HeaderLabel("数値の上書き", symbol: "number")
             } footer: {
@@ -706,6 +721,392 @@ struct StatusBarEditorView: View {
             action: {
                 writeAndVerify(bakData, successTitle: "初回バックアップへ復元しました")
             }
+        )
+    }
+}
+
+
+// MARK: - iOS 27+ archive 形式
+
+/// iOS 27+ の StatusBarOverrides.archive を編集する画面。
+/// 旧構造体形式（iOS 26 以下）は LegacyStatusBarEditorView が担当する。
+struct ArchiveStatusBarEditorView: View {
+    @EnvironmentObject private var mgr: ErosionManager
+
+    private static let dirPath = "/private/var/mobile/Library/SpringBoard"
+    private static let filePath = StatusBarArchive.path
+    private static var backupURL: URL {
+        URL.documentsDirectory.appendingPathComponent("OriginalStatusBarOverrides.archive")
+    }
+    private static var noOriginalMarkerURL: URL {
+        URL.documentsDirectory.appendingPathComponent("OriginalStatusBarOverrides.none")
+    }
+    private static var preApplyURL: URL {
+        URL.documentsDirectory.appendingPathComponent("PreApplyStatusBarOverrides.archive")
+    }
+    private static var configURL: URL {
+        URL.documentsDirectory.appendingPathComponent("StatusBarArchiveConfig.json")
+    }
+
+    @State private var config = SBArchiveConfig()
+    @State private var isLoading = false
+    @State private var isWritable = false
+    @State private var fileExists = false
+    @State private var statusNote = "読み込み中です"
+    @State private var diagnosticLines: [String] = []
+    @State private var logLines: [String] = []
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 10) {
+                    Image(systemName: isWritable ? "checkmark.shield.fill" : "lock.circle.fill")
+                        .foregroundStyle(isWritable ? .green : .orange)
+                        .font(.title3)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(isWritable ? "書き込み可能（iOS 27 archive 形式）" : "書き込み不可")
+                            .font(.subheadline.weight(.semibold))
+                        Text(statusNote)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if isLoading { ProgressView() }
+                }
+                .padding(.vertical, 2)
+                Button(role: .destructive) { confirmRestore() } label: {
+                    Label("上書きを消して純正表示へ（要・再起動）", systemImage: "eraser")
+                }
+                .disabled(!isWritable || !fileExists)
+                Button {
+                    UIPasteboard.general.string = fullLogText()
+                    Haptic.shared.notify(.success)
+                } label: {
+                    Label("ログを全部コピー", systemImage: "doc.on.doc")
+                }
+            } header: {
+                HeaderLabel("状態", symbol: "info.circle")
+            } footer: {
+                Text("iOS 27 以降、SpringBoard は旧 statusBarOverrides 構造体を読まず StatusBarOverrides.archive を読みます。2.0.1 以前は旧形式に書いていたため反映されませんでした。適用後は Respring で反映します。純正へ戻すときは archive を削除して再起動してください（Respring だけだと SpringBoard が書き戻す場合があります）。")
+            }
+
+            Section {
+                Toggle("VPN アイコンを非表示", isOn: $config.hideVPN)
+                Toggle("位置情報アイコンを非表示", isOn: $config.hideLocation)
+                Toggle("画面回転ロックを非表示", isOn: $config.hideRotationLock)
+                Toggle("アラームを非表示", isOn: $config.hideAlarm)
+                Toggle("消音ベルを非表示", isOn: $config.hideRingerSilence)
+                Toggle("集中モードを非表示", isOn: $config.hideQuietMode)
+                Toggle("Bluetooth を非表示", isOn: $config.hideBluetooth)
+            } header: {
+                HeaderLabel("アイコンの非表示", symbol: "eye.slash")
+            }
+            .disabled(!isWritable)
+
+            Section {
+                toggleText("キャリア名", isOn: $config.carrierOn, text: $config.carrier)
+                toggleText("キャリアのバッジ", isOn: $config.carrierBadgeOn, text: $config.carrierBadge)
+                toggleStepper("セルラー信号の本数", isOn: $config.gsmOn, value: $config.gsmBars, range: 0...4)
+                toggleText("第2キャリア名", isOn: $config.secondaryCarrierOn, text: $config.secondaryCarrier)
+                toggleStepper("第2セルラー信号の本数", isOn: $config.secondaryGsmOn, value: $config.secondaryGsmBars, range: 0...4)
+                toggleStepper("Wi-Fi 信号の本数", isOn: $config.wifiOn, value: $config.wifiBars, range: 0...3)
+            } header: {
+                HeaderLabel("電波・キャリア", symbol: "antenna.radiowaves.left.and.right")
+            } footer: {
+                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。Wi-Fi モデルではセルラー表示は出ない場合があります。")
+            }
+            .disabled(!isWritable)
+
+            Section {
+                toggleText("時刻の文字列", isOn: $config.timeOn, text: $config.time)
+                toggleStepper("バッテリー容量（％）", isOn: $config.batteryOn, value: $config.battery, range: 0...100)
+                toggleText("戻る先の文字列（パンくず）", isOn: $config.breadcrumbOn, text: $config.breadcrumb)
+            } header: {
+                HeaderLabel("時刻・バッテリー", symbol: "clock")
+            } footer: {
+                Text("日付文字列・バッテリー詳細・dBm 数値表示は iOS 27 の archive 形式に対応項目がないため、この画面では扱いません（dBm は全体設定の SBShowRSSI を使ってください）。")
+            }
+            .disabled(!isWritable)
+
+            Section {
+                if diagnosticLines.isEmpty {
+                    Text("まだ読み取れていません。再読み込みしてください。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(diagnosticLines, id: \.self) { line in
+                        Text(line)
+                            .font(.system(.caption, design: .monospaced))
+                    }
+                }
+            } header: {
+                HeaderLabel("診断（実際に書かれている内容）", symbol: "stethoscope")
+            } footer: {
+                Text("対象ファイルを読回して、入っている項目と値をそのまま表示します。反映されないときは「ログを全部コピー」を送ってください。")
+            }
+        }
+        .navigationTitle("ステータスバー編集")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    Task { await loadState() }
+                } label: {
+                    Label("再読み込み", systemImage: "arrow.clockwise")
+                }
+                Button("適用") { Task { await apply() } }
+                    .fontWeight(.semibold)
+                    .disabled(!isWritable || isLoading || !config.hasAnyOverride)
+            }
+        }
+        .onAppear {
+            if !isLoading { Task { await loadState() } }
+        }
+    }
+
+    @ViewBuilder
+    private func toggleText(_ title: String, isOn: Binding<Bool>, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(title, isOn: isOn)
+            if isOn.wrappedValue {
+                TextField(title, text: text)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func toggleStepper(_ title: String, isOn: Binding<Bool>, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(title, isOn: isOn)
+            if isOn.wrappedValue {
+                Stepper(value: value, in: range) {
+                    Text("\(title)：\(value.wrappedValue)")
+                }
+            }
+        }
+    }
+
+    // MARK: - ログ・診断
+
+    private func appendLog(_ line: String) {
+        logLines.append(line)
+        if logLines.count > 200 { logLines.removeFirst(logLines.count - 200) }
+    }
+
+    private func fullLogText() -> String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        var lines = [
+            "Gestalt+ \(version) (build \(build)) ステータスバー編集ログ（iOS 27 archive 形式）",
+            "対象: \(Self.filePath)",
+            "ファイル存在: \(fileExists) / 書き込み可能: \(isWritable)",
+            "状態: \(statusNote)",
+            "--- 診断（読回内容）---"
+        ]
+        lines.append(contentsOf: diagnosticLines)
+        lines.append("--- 操作ログ ---")
+        lines.append(contentsOf: logLines)
+        return lines.joined(separator: "\n")
+    }
+
+    /// archive を plist として読み、STStatusBarData の項目と値を文字列化する。
+    private func describeArchive(_ data: Data) -> [String] {
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
+              let top = plist as? [String: Any],
+              let objects = top["$objects"] as? [Any] else {
+            return ["archive を plist として読めません（\(data.count) バイト）"]
+        }
+        func resolve(_ value: Any?) -> Any? {
+            if let uid = value as? [String: Any], let idx = uid["CF$UID"] as? Int,
+               objects.indices.contains(idx) {
+                return objects[idx]
+            }
+            return value
+        }
+        var lines = ["archive サイズ: \(data.count) バイト / $objects: \(objects.count) 件"]
+        for obj in objects {
+            guard let dict = obj as? [String: Any],
+                  let classRef = resolve(dict["$class"]) as? [String: Any],
+                  (classRef["$classname"] as? String) == "STStatusBarData" else { continue }
+            let keys = dict.keys.filter { $0 != "$class" }.sorted()
+            if keys.isEmpty { lines.append("STStatusBarData: 上書き項目なし") }
+            for key in keys {
+                guard let entry = resolve(dict[key]) as? [String: Any] else {
+                    lines.append("\(key): （解決できません）")
+                    continue
+                }
+                let entryClass = (resolve(entry["$class"]) as? [String: Any])?["$classname"] as? String ?? "?"
+                var parts: [String] = []
+                for k in entry.keys.filter({ $0 != "$class" }).sorted() {
+                    let v = resolve(entry[k])
+                    if let s = v as? String { parts.append("\(k)=\"\(s)\"") }
+                    else if let n = v as? NSNumber { parts.append("\(k)=\(n)") }
+                    else if v == nil || (v as? String) == "$null" { parts.append("\(k)=null") }
+                }
+                lines.append("\(key) [\(entryClass)]: \(parts.joined(separator: ", "))")
+            }
+        }
+        if lines.count == 1 { lines.append("STStatusBarData が見つかりません") }
+        return lines
+    }
+
+    // MARK: - 読み込み・適用・復元
+
+    private func loadState() async {
+        isLoading = true
+        defer { isLoading = false }
+        appendLog("読み込み開始")
+        if let saved = try? Data(contentsOf: Self.configURL),
+           let decoded = try? JSONDecoder().decode(SBArchiveConfig.self, from: saved) {
+            config = decoded
+        }
+        let dirGrant = await wq.grantAccessAsync(path: Self.dirPath, requireWrite: true)
+        appendLog("フォルダ認可: \(dirGrant.0) code=\(dirGrant.1) \(dirGrant.2)")
+        fileExists = fm.fileExists(atPath: Self.filePath)
+        appendLog("対象ファイル存在: \(fileExists)")
+        let dirWritable = fm.isWritableFile(atPath: Self.dirPath)
+        let fileWritable = !fileExists || fm.isWritableFile(atPath: Self.filePath)
+        isWritable = dirWritable && fileWritable
+        if fileExists, let data = try? Data(contentsOf: URL(fileURLWithPath: Self.filePath)) {
+            diagnosticLines = describeArchive(data)
+            // 初回バックアップは上書きしない。
+            if !fm.fileExists(atPath: Self.backupURL.path),
+               !fm.fileExists(atPath: Self.noOriginalMarkerURL.path) {
+                try? data.write(to: Self.backupURL, options: .atomic)
+                mgExcludeFromCloudBackup(Self.backupURL)
+                appendLog("初回バックアップを作成（\(data.count) バイト）")
+            }
+        } else {
+            diagnosticLines = ["対象ファイルはまだありません（純正表示の状態）"]
+            if !fm.fileExists(atPath: Self.backupURL.path),
+               !fm.fileExists(atPath: Self.noOriginalMarkerURL.path) {
+                try? Data().write(to: Self.noOriginalMarkerURL, options: .atomic)
+                mgExcludeFromCloudBackup(Self.noOriginalMarkerURL)
+                appendLog("初回時点で archive 無しを記録")
+            }
+        }
+        statusNote = isWritable
+            ? (fileExists ? "既存の上書き設定を読み込みました" : "上書きファイルはまだありません。適用すると新規作成します")
+            : "利用不可：SpringBoard フォルダへ書き込めません（認可の戻り値：\(dirGrant.1)）。署名の App Group を確認してください"
+    }
+
+    private func apply() async {
+        guard let data = StatusBarArchive.data(from: config) else {
+            Alertinator.shared.alert(title: "archive を作れませんでした", body: "設定内容を確認してください。")
+            return
+        }
+        if let problem = StatusBarArchive.validateForSystem(data) {
+            appendLog("事前検証で中止: \(problem)")
+            Alertinator.shared.alert(
+                title: "事前検証で中止しました",
+                body: "書き込む前に検証で止めました：\(problem)\n「ログを全部コピー」で詳細を送ってください。",
+                actionLabel: "ログを全部コピー",
+                action: { UIPasteboard.general.string = fullLogText() }
+            )
+            return
+        }
+        let dirGrant = await wq.grantAccessAsync(path: Self.dirPath, requireWrite: true)
+        appendLog("書き込み前フォルダ認可: \(dirGrant.0) code=\(dirGrant.1) \(dirGrant.2)")
+        let targetURL = URL(fileURLWithPath: Self.filePath)
+        let previous = try? Data(contentsOf: targetURL)
+        if let previous {
+            try? previous.write(to: Self.preApplyURL, options: .atomic)
+            mgExcludeFromCloudBackup(Self.preApplyURL)
+        }
+        appendLog("書き込み開始: サイズ=\(data.count) 既存ファイル=\(previous != nil)")
+        let res = writeFileAtomically(data, to: targetURL, createIfMissing: true)
+        appendLog("書き込み結果: \(res.0) \(res.1)")
+        guard res.0 else {
+            Alertinator.shared.alert(
+                title: "書き込みに失敗しました",
+                body: res.1 + "\n\n「ログを全部コピー」で詳細をコピーして送ってください。",
+                actionLabel: "ログを全部コピー",
+                action: { UIPasteboard.general.string = fullLogText() }
+            )
+            return
+        }
+        let readback = try? Data(contentsOf: targetURL)
+        guard readback == data else {
+            appendLog("読回検証失敗: 読み戻しサイズ=\(readback?.count ?? -1)")
+            if let previous {
+                _ = writeFileAtomically(previous, to: targetURL, createIfMissing: true)
+            } else {
+                try? fm.removeItem(at: targetURL)
+            }
+            Alertinator.shared.alert(
+                title: "読回検証に失敗したため戻しました",
+                body: "書き込んだ内容と読み戻した内容が一致しなかったため、変更前の状態へ自動ロールバックしました。",
+                actionLabel: "ログを全部コピー",
+                action: { UIPasteboard.general.string = fullLogText() }
+            )
+            await loadState()
+            return
+        }
+        appendLog("書き込み＋読回検証 成功")
+        if let encoded = try? JSONEncoder().encode(config) {
+            try? encoded.write(to: Self.configURL, options: .atomic)
+            mgExcludeFromCloudBackup(Self.configURL)
+        }
+        diagnosticLines = describeArchive(data)
+        fileExists = true
+        Haptic.shared.notify(.success)
+        Alertinator.shared.alert(
+            title: "ステータスバーの上書きを書き込みました",
+            body: "反映には Respring が必要です。",
+            actionLabel: "今すぐ Respring",
+            action: { mgr.shouldRespring = true }
+        )
+    }
+
+    private func confirmRestore() {
+        Alertinator.shared.alert(
+            title: "上書きを消して純正表示へ戻しますか？",
+            body: "StatusBarOverrides.archive を削除します。反映には再起動が必要です（Respring だけだと SpringBoard が書き戻す場合があります）。初回バックアップは残ります。",
+            actionLabel: "消して純正表示へ",
+            action: { Task { await restore() } }
+        )
+    }
+
+    private func restore() async {
+        let dirGrant = await wq.grantAccessAsync(path: Self.dirPath, requireWrite: true)
+        appendLog("復元前フォルダ認可: \(dirGrant.0) code=\(dirGrant.1) \(dirGrant.2)")
+        let targetURL = URL(fileURLWithPath: Self.filePath)
+        if let current = try? Data(contentsOf: targetURL) {
+            try? current.write(to: Self.preApplyURL, options: .atomic)
+            mgExcludeFromCloudBackup(Self.preApplyURL)
+        }
+        // 初回時点で archive があった場合はその内容へ、無かった場合は削除で純正へ。
+        if fm.fileExists(atPath: Self.backupURL.path),
+           let bak = try? Data(contentsOf: Self.backupURL), !bak.isEmpty {
+            let res = writeFileAtomically(bak, to: targetURL, createIfMissing: true)
+            appendLog("初回バックアップへ復元: \(res.0) \(res.1)")
+            guard res.0, (try? Data(contentsOf: targetURL)) == bak else {
+                Alertinator.shared.alert(title: "復元に失敗しました", body: res.1,
+                                         actionLabel: "ログを全部コピー",
+                                         action: { UIPasteboard.general.string = fullLogText() })
+                return
+            }
+        } else {
+            do {
+                try fm.removeItem(at: targetURL)
+                appendLog("archive を削除")
+            } catch {
+                appendLog("archive 削除失敗: \(error.localizedDescription)")
+                Alertinator.shared.alert(title: "削除に失敗しました", body: error.localizedDescription,
+                                         actionLabel: "ログを全部コピー",
+                                         action: { UIPasteboard.general.string = fullLogText() })
+                return
+            }
+        }
+        config = SBArchiveConfig()
+        try? fm.removeItem(at: Self.configURL)
+        await loadState()
+        Haptic.shared.notify(.success)
+        Alertinator.shared.alert(
+            title: "純正表示へ戻しました",
+            body: "反映には再起動が必要です。Respring はしないでください（SpringBoard が上書きを書き戻す場合があります）。"
         )
     }
 }

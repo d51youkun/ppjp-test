@@ -132,7 +132,7 @@ struct LockScreenQuickActionsView: View {
             } header: {
                 HeaderLabel("両端ボタンの選択", symbol: "rectangle.bottomthird.inset.filled")
             } footer: {
-                Text("iPad では純正でロック画面の両端ボタン自体が制限されている可能性があります。適用しても iPad 実機で表示されるかは未確認です。表示されない場合は下の「ログを全部コピー」を送ってください。")
+                Text("利用不可（iPad）：純正の編集画面にこの項目自体がなく、CoverSheet 側で端末種別により制限されているため、設定値を書いても iPad 実機では表示されませんでした。下の走査で関連設定が見つかった場合だけ書き換えを試せます。")
             }
 
             Section {

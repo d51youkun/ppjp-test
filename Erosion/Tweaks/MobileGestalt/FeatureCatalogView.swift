@@ -24,6 +24,7 @@
 
 import SwiftUI
 import Combine
+import UIKit
 
 struct FeatureCatalogView: View {
     @EnvironmentObject private var mgr: ErosionManager
@@ -530,20 +531,85 @@ struct FeatureCatalogView: View {
         }
     }
 
+    // CarPlay 関連キーは公開キー一覧で3つだけ:
+    // StarkCapability / DeviceSupportsCarPlay2 / DeviceSupportsCarIntegration。
+    // DeviceSupportsCarIntegration は non-overrideable と明記されているが、
+    // CacheExtra 直接書き込みで通るかは未検証。標準（CacheData スロット）と
+    // 強め（スロット＋CacheExtra 3キー）の2段で実機判定できるようにする。
+    // 地域・規制モデルには触れない。
+    private var carPlayCacheExtraKeys: [String] {
+        [MGKey.stark, MGKey.carPlay2, MGKey.carIntegration]
+    }
+
+    private var carPlayStrongBinding: Binding<Bool> {
+        Binding(
+            get: {
+                carPlayCacheExtraKeys.allSatisfy {
+                    (store.cacheExtra[$0] as? NSNumber)?.boolValue == true
+                }
+            },
+            set: { enabled in
+                for key in carPlayCacheExtraKeys {
+                    if enabled {
+                        store.cacheExtra[key] = true
+                    } else if let og = store.originalCacheExtraValue(forKey: key) {
+                        store.cacheExtra[key] = og
+                    } else {
+                        store.cacheExtra.removeObject(forKey: key)
+                    }
+                }
+            }
+        )
+    }
+
+    private func carPlayDiagnosticLines() -> [String] {
+        var lines: [String] = []
+        let names = [(MGKey.stark, "StarkCapability"),
+                     (MGKey.carPlay2, "DeviceSupportsCarPlay2"),
+                     (MGKey.carIntegration, "DeviceSupportsCarIntegration")]
+        for (key, name) in names {
+            let extra = (store.cacheExtra[key] as? NSNumber)?.boolValue
+            lines.append("\(name): CacheExtra=\(extra.map { $0 ? "true" : "false" } ?? "なし")")
+        }
+        return lines
+    }
+
     private var carPlayRow: some View {
         let rules = [
             MGSlotRule(key: MGKey.stark, targetValue: true),
             MGSlotRule(key: MGKey.carPlay2, targetValue: true)
         ]
         let canModify = store.canModifySlotRules(rules)
-        return PlainToggle(
-            "CarPlay の強制有効化（実験）",
-            subtitle: canModify
-                ? "StarkCapability と CarPlay2 スロットを有効化します。iPad は純正では CarPlay 非対応で、設定に CarPlay が出るか・車載機と繋がるかは実機未確認です。DeviceSupportsCarIntegration は上書き不可のため、ここだけでは通らない可能性があります。反映には冷再起動（電源オフ→オン）が必要です"
-                : "利用不可：このシステムでは CarPlay 対象スロットを解決できませんでした",
-            isOn: store.mgSlotRulesBinding(rules)
-        )
-        .disabled(!canModify)
+        return VStack(alignment: .leading, spacing: 8) {
+            PlainToggle(
+                "CarPlay の強制有効化・標準（実験）",
+                subtitle: canModify
+                    ? "StarkCapability と CarPlay2 の CacheData スロットを有効化します。iPad は純正では CarPlay 非対応で、設定に CarPlay が出るか・車載機と繋がるかは実機未確認です。反映には冷再起動（電源オフ→オン）が必要です"
+                    : "利用不可：このシステムでは CarPlay 対象スロットを解決できませんでした",
+                isOn: store.mgSlotRulesBinding(rules)
+            )
+            .disabled(!canModify)
+            PlainToggle(
+                "CarPlay の強制有効化・強め（実験）",
+                subtitle: "標準に加えて CacheExtra へ StarkCapability／DeviceSupportsCarPlay2／DeviceSupportsCarIntegration の3キーを直接書きます。DeviceSupportsCarIntegration は公開仕様で上書き不可とされていますが、直接書き込みで通るかは未検証です。地域・規制モデルには触れません。OFF で純正値へ戻ります",
+                isOn: carPlayStrongBinding
+            )
+            ForEach(carPlayDiagnosticLines(), id: \.self) { line in
+                Text(line)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                UIPasteboard.general.string = (["Gestalt+ CarPlay 診断"] + carPlayDiagnosticLines()).joined(separator: "\n")
+                Haptic.shared.notify(.success)
+            } label: {
+                Label("CarPlay 診断をコピー", systemImage: "doc.on.doc")
+                    .font(.caption)
+            }
+            Text("試し方：まず標準だけ ON→適用→冷再起動→設定→一般に CarPlay が出るか確認。出なければ強めも ON→適用→冷再起動。車載機接続は有線から試してください。ダメな場合は診断コピーと、設定画面のスクショを送ってください")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var regionRow: some View {
