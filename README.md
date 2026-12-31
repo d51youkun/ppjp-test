@@ -72,6 +72,18 @@ Bundle ID・App Group・純正バックアップは引き継ぎます（上書�
   生成側 archive は正常で、既存項目マージも働いていなかった）。
   2.2.2 で自前 bplist パーサへ差し替え、診断に $top／root キーと
   クラス定義一覧を出すようにした
+- 2.2.5 でシャッター音無効化を強化：Nugget の地域制限解除は
+  RegionCode 偽装方式で、日本版では Siri AI が旧表示に落ちた実例が
+  あるため使わない。Erosion-CN 上流の実験スロット3件
+  （DeviceSupportsRegionalCameraShutterRelaxation=true、
+  KeyboardMutePreservesRegionalShutterClickBehavior=false、
+  同 LegacyDevices=false。ハッシュは MD5("MGCopyAnswer"+キー名)
+  形式で検証済み）だけを CacheData スロットへ書き、CacheExtra には
+  書かない（2.2.4 の掃除でスロット専用キーは除去され、再起動時の
+  全体再構築の引き金にならない）。地域・規制モデル（A3357）不触。
+  診断コピー（3スロットの現在値・純正値・目標値と RegionCode）と
+  確認手順（ON→適用→冷再起動→消音モードで撮影、Siri AI 維持確認）
+  を追加。希望状態・戻り検出・自動再適用の対象。実効性は実機未確認
 - 2.2.4 で純正再起動対策をさらに強化：2.2.3 の掃除でも実機で
   編集が消えたため、書き込み直前の掃除を一般化（平文キーの
   CacheExtra 除去、壁紙パララックスをハッシュ形式キーへ変更、
@@ -166,7 +178,7 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | 充電上限 | 1 | CacheExtra `37NVydb//GP/GrhuTN+exg` | 要 |
 | 起動音 | 1 | CacheExtra `QHxt+hGLaBPbQJbXiUJX3w` | 要 |
 | Stage Manager | 1 | CacheExtra `qeaj75wk3HF4DwQ8qbIi7g`。M5 は純正対応、OFF 方向は実験的 | 要 |
-| シャッター音無効化 | 1 | 地域偽装を使わない実験スロット方式。日本版の地域・規制モデルは変更しない | 要 |
+| シャッター音無効化 | 1 | 2.2.5 で強化：地域偽装を使わない実験スロット3件（RegionalCameraShutterRelaxation=true、KeyboardMutePreserves…=false×2）方式＋診断コピー＋確認手順。日本版の地域・規制モデルは変更しない。実効性は実機未確認 | 要 |
 | 常時表示（AoD） | 1 | CacheExtra `2OOJf1VhaM7NxfRok3HbWQ`＋`j8/Omm6s1lsmTDFsXjsBfA`。焼き付き・電池警告付き | 要 |
 | AoD Vibrancy | 1 | CacheExtra `ykpu7qyhqFweVMKtxNylWA`。AoD 有効時のみ | 要 |
 | Apple Pencil 設定 | 1 | CacheExtra `yhHcB0iH0d1XzPO/CFd3ow`。M5 は純正表示済み | 要 |

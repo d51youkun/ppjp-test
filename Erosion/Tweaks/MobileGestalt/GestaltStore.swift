@@ -786,6 +786,32 @@ final class GestaltStore: ObservableObject {
         )
     }
 
+    /// スロットルールの診断行（現在値・純正値・目標値・CacheExtra残留）。
+    /// シャッター音無効化など実験スロットの実機切り分け用。
+    func slotRuleDiagnosticLines(_ namedRules: [(name: String, rule: MGSlotRule)]) -> [String] {
+        let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
+        var layout: MGCacheDataLayout? = nil
+        var data: Data? = nil
+        if case .success((let l, let d)) = MGCacheDataCoordinator.shared.resolveValidated(for: mgCurrentDict) {
+            layout = l; data = d
+        }
+        return namedRules.map { entry in
+            let rule = entry.rule
+            var current = "解決不可"
+            var original = "不明"
+            if let layout, let data,
+               let slotIdx = layout.featureSlotIndices[rule.key],
+               layout.validateSingleBooleanSlot(slotIdx, in: data) {
+                current = data[slotIdx * 8] == 1 ? "true" : "false"
+                if let orig = MGCacheDataCoordinator.shared.originalSlotValue(forKey: rule.key, layout: layout, savedOriginalDict: savedOrig) {
+                    original = orig ? "true" : "false"
+                }
+            }
+            let extra = cacheExtra[rule.key] == nil ? "なし" : "あり"
+            return "\(entry.name): 現在=\(current) 純正=\(original) 目標=\(rule.targetValue) CacheExtra=\(extra)"
+        }
+    }
+
     func canModifySlotRules(_ rules: [MGSlotRule]) -> Bool {
         guard !rules.isEmpty,
               case .success((let layout, let data)) = MGCacheDataCoordinator.shared.resolveValidated(for: mgCurrentDict) else {

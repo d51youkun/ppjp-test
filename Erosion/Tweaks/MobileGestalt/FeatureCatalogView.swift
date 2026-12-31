@@ -363,24 +363,58 @@ struct FeatureCatalogView: View {
         }
     }
 
+    /// シャッター音無効化（2.2.5 強化）。
+    /// Nugget の「地域制限解除（シャッター音）」は RegionCode 等の
+    /// 地域偽装方式で、日本版では Siri AI が旧表示に落ちた実例があるため
+    /// 使わない。代わりに Erosion-CN 上流の実験スロット3件
+    /// （DeviceSupportsRegionalCameraShutterRelaxation=true、
+    /// KeyboardMutePreservesRegionalShutterClickBehavior=false、
+    /// 同 LegacyDevices=false。ハッシュは MD5("MGCopyAnswer"+キー名)
+    /// 形式で検証済み）だけを CacheData スロットへ書く。
+    /// CacheExtra には書かない（スロット専用キーの残留は 2.2.4 の
+    /// 掃除で除去され、再起動時の全体再構築の引き金にもならない）。
+    /// 地域・規制モデル（A3357）には触れない。実効性は実機未確認。
     private var shutterMuteRow: some View {
-        let rules = [
-            MGSlotRule(key: MGKey.shutterRelaxation, targetValue: true, required: true),
-            MGSlotRule(key: MGKey.shutterKeyboardMutePreserve, targetValue: false, required: false),
-            MGSlotRule(key: MGKey.shutterLegacyMutePreserve, targetValue: false, required: false)
+        let namedRules: [(name: String, rule: MGSlotRule)] = [
+            ("DeviceSupportsRegionalCameraShutterRelaxation",
+             MGSlotRule(key: MGKey.shutterRelaxation, targetValue: true, required: true)),
+            ("KeyboardMutePreservesRegionalShutterClickBehavior",
+             MGSlotRule(key: MGKey.shutterKeyboardMutePreserve, targetValue: false, required: false)),
+            ("KeyboardMutePreservesRegionalShutterClickBehaviorForLegacyDevices",
+             MGSlotRule(key: MGKey.shutterLegacyMutePreserve, targetValue: false, required: false))
         ]
+        let rules = namedRules.map(\.rule)
         let canModify = store.canModifySlotRules(rules)
-        return PlainToggle(
-            "シャッター音の無効化",
-            subtitle: canModify
-                ? "地域偽装を使わない実験スロット方式です。日本版の地域・規制モデルは変更しません。実効性は実機確認が必要です"
-                : "利用不可：このシステムでは対象スロットを解決できませんでした",
-            infoType: .warning,
-            infoTitle: "シャッター音について",
-            infoMessage: "日本版（J／A）で RegionCode や規制モデルを海外版へ偽装すると、Siri AI が旧 Apple Intelligence 表示に落ちた実例があります。そのため地域偽装方式は実装せず、既存の実験スロット（シャッター緩和）だけを使います。効かない場合は地域偽装へ進まず、純正へ復元してください。",
-            isOn: store.mgSlotRulesBinding(rules)
-        )
-        .disabled(!canModify)
+        let diagnosticLines = store.slotRuleDiagnosticLines(namedRules)
+            + ["RegionCode: 現在=\((store.cacheExtra[MGKey.regionCode] as? String) ?? "なし") 純正=\(originalRegionCode.isEmpty ? "不明" : originalRegionCode)（変更しません）"]
+        return VStack(alignment: .leading, spacing: 6) {
+            PlainToggle(
+                "シャッター音無効化（実験・実機未確認）",
+                subtitle: canModify
+                    ? "地域偽装を使わない実験スロット3件方式です。日本版の地域・規制モデルは変更しません。ON→適用→冷再起動→消音モードでカメラ撮影して確認してください。効くかは実機未確認です"
+                    : "利用不可：このシステムでは対象スロットを解決できませんでした",
+                infoType: .warning,
+                infoTitle: "シャッター音について",
+                infoMessage: "日本版（J／A）は消音モードでもシャッター音が強制されます。Nugget 等の地域制限解除は RegionCode を海外版へ偽装する方式で、日本版では Siri AI が旧 Apple Intelligence 表示に落ちた実例があるため、Gestalt+ では地域偽装を使いません。代わりにシャッター緩和スロット3件だけを書き換えます（地域・規制モデル不触）。効かない場合は地域偽装へ進まず、OFF→適用→冷再起動かワンタップ復元で純正へ戻してください。なお日本国内では盗撮防止の観点からシャッター音が求められる場面があります。利用は自己責任で、公共の場では周囲への配慮をしてください。",
+                isOn: store.mgSlotRulesBinding(rules)
+            )
+            .disabled(!canModify)
+            ForEach(diagnosticLines, id: \.self) { line in
+                Text(line)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                UIPasteboard.general.string = (["Gestalt+ シャッター音無効化 診断"] + diagnosticLines).joined(separator: "\n")
+                Haptic.shared.notify(.success)
+            } label: {
+                Label("シャッター音 診断をコピー", systemImage: "doc.on.doc")
+                    .font(.caption)
+            }
+            Text("確認手順：①ON→右上「適用」→差分確認 ②冷再起動（電源オフ→オン）③消音モードにしてカメラで撮影し、シャッター音が消えるか確認 ④Siri AI の表示が維持されているかも確認 ⑤結果と診断コピーを送ってください。適用した状態は希望状態プロファイルに保存され、戻り検出・自動再適用の対象になります")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var internalStorageRow: some View {
