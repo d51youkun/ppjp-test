@@ -162,6 +162,8 @@ struct GestaltPlusHomeView: View {
     @State private var revertedNote = ""
     @State private var pendingReapplyDiff: [String]? = nil
     @State private var persistenceChecked = false
+    @State private var persistenceStatus = "未確認（起動時に希望状態と実機状態を比較します）"
+    @AppStorage("desiredAutoReapplyMigrated224") private var desiredAutoReapplyMigrated224 = false
     // 一括適用（2.2.0）
     @State private var pendingCount = 0
     @State private var pendingBatchDiff: [String]? = nil
@@ -222,9 +224,9 @@ struct GestaltPlusHomeView: View {
 
             Section {
                 if !DesiredStateStore.hasDesiredState {
-                    Text("希望状態はまだ保存されていません。Gestalt+ で適用すると自動で保存されます。")
+                    Text("希望状態はまだ保存されていません。一度 Gestalt+ で適用すれば希望状態が保存され、次から再起動で戻っても開いたときに自動で再適用されます。")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.orange)
                 } else if revertedCount > 0 {
                     Label("戻っている項目が \(revertedCount) 件あります", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
@@ -244,6 +246,17 @@ struct GestaltPlusHomeView: View {
                     Label("希望状態と一致しています", systemImage: "checkmark.shield.fill")
                         .foregroundStyle(.green)
                         .font(.subheadline)
+                }
+                Text(persistenceStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if DesiredStateStore.hasDesiredState {
+                    Button {
+                        performReapply()
+                    } label: {
+                        Label("今すぐ全部再適用（読回検証つき）", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(.bordered)
                 }
                 Toggle("起動時に戻りを検出したら確認なしで再適用", isOn: $desiredAutoReapply)
                 Button {
@@ -322,6 +335,16 @@ struct GestaltPlusHomeView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onAppear {
             pendingCount = PendingApply.pendingCount()
+            // 2.2.4: 2.2.0 時代の明示 OFF が残っていても自動再適用を
+            // 一度だけ既定 ON へ移行する（トグルでいつでも OFF 可）。
+            if !desiredAutoReapplyMigrated224 {
+                desiredAutoReapply = true
+                desiredAutoReapplyMigrated224 = true
+            }
+            checkPersistence()
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.didBecomeActiveNotification)) { _ in
             checkPersistence()
         }
         .alert("全部まとめて適用しますか？", isPresented: Binding(
@@ -388,10 +411,16 @@ struct GestaltPlusHomeView: View {
 
     private func checkPersistence() {
         Task {
-            _ = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+            let grant = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
             await MainActor.run {
+                guard DesiredStateStore.hasDesiredState else {
+                    persistenceStatus = "希望状態が未保存です。一度適用すれば次から自動で戻ります"
+                    revertedCount = 0
+                    return
+                }
                 guard let live = liveDict() else {
-                    revertedNote = "MobileGestalt を読めないため比較できません（認可・署名を確認）"
+                    persistenceStatus = "MobileGestalt を読めませんでした（認可: \(grant.1)）。署名・App Group を確認して「今すぐ全部再適用」を試してください"
+                    revertedNote = persistenceStatus
                     return
                 }
                 let keys = DesiredStateStore.revertedKeys(live: live)
@@ -406,15 +435,18 @@ struct GestaltPlusHomeView: View {
                 }
                 if DesiredStateStore.statusBarReverted() {
                     count += 1
-                    notes.append("ステータスバー上書きファイルが消えています（ステータスバー編集で再適用してください）")
+                    notes.append("ステータスバー上書きファイルが消えています")
                 }
                 revertedCount = count
                 revertedNote = notes.joined(separator: "／")
-                if desiredAutoReapply, count > 0, !persistenceChecked {
+                if count == 0 {
+                    persistenceStatus = "希望状態と一致しています（戻りなし）"
                     persistenceChecked = true
+                } else if desiredAutoReapply {
+                    persistenceStatus = "戻っている項目が \(count) 件あります。自動再適用を実行します…"
                     performReapply()
                 } else {
-                    persistenceChecked = true
+                    persistenceStatus = "戻っている項目が \(count) 件あります（自動再適用 OFF のため未実行）"
                 }
             }
         }
@@ -440,29 +472,38 @@ struct GestaltPlusHomeView: View {
 
     private func performReapply() {
         Task {
-            _ = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+            let grant = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
             await MainActor.run {
+                guard DesiredStateStore.hasDesiredState else {
+                    persistenceStatus = "希望状態が未保存のため再適用できません。一度適用してください"
+                    return
+                }
                 guard let live = liveDict(),
                       let candidate = DesiredStateStore.mergedCandidate(live: live, includeCacheData: true),
                       let data = try? PropertyListSerialization.data(
                         fromPropertyList: candidate, format: .binary, options: 0) else {
-                    revertedNote = "再適用候補を作れませんでした"
+                    persistenceStatus = "再適用候補を作れませんでした（認可: \(grant.1)）"
+                    revertedNote = persistenceStatus
                     return
                 }
                 let res = mgWriteDetailed(data)
-                if res.0 {
-                    DesiredStateStore.save(candidate: candidate)
-                    // ステータスバー上書きも同じ流れで再適用する（2.2.3）。
-                    // archive が再起動で消えていても保存済み設定から書き直す。
-                    Task {
-                        let sb = await PendingApply.applyStatusBar()
-                        await MainActor.run {
-                            revertedNote = "再適用しました（\(sb.1)）。反映には Respring が必要です。CacheData スロットや地域・機種まわりは冷再起動で完全に反映されます。"
-                            checkPersistence()
-                        }
+                guard res.0 else {
+                    persistenceStatus = "再適用失敗: \(res.1)"
+                    revertedNote = persistenceStatus
+                    return
+                }
+                DesiredStateStore.save(candidate: candidate)
+                // 読回検証: 書いた直後に実機状態を読み直して残差分を数える
+                let remaining = liveDict().map { DesiredStateStore.revertedKeys(live: $0).count } ?? -1
+                Task {
+                    let sb = await PendingApply.applyStatusBar()
+                    await MainActor.run {
+                        persistenceStatus = remaining == 0
+                            ? "再適用成功・読回検証OK（希望状態と一致）。反映には Respring、セルラー／機種／スロットは冷再起動（電源オフ→オン）が必要です（\(sb.1)）"
+                            : "再適用は書けましたが読回で残差分 \(remaining) 件（掃除対象キーの可能性）。反映には Respring／冷再起動が必要です（\(sb.1)）"
+                        revertedNote = persistenceStatus
+                        revertedCount = max(remaining, 0)
                     }
-                } else {
-                    revertedNote = "再適用失敗: \(res.1)"
                 }
             }
         }
