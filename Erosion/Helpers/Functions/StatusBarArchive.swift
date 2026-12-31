@@ -35,6 +35,12 @@ struct SBArchiveConfig: Equatable, Codable {
     // 旧保存JSONとの互換のため Optional（欠落時は nil=変更なし）。
     var networkTypeOn: Bool?
     var networkCustomText: String?
+    // 表示方式（2.2.1）。2.2.0 実機報告「5g+とか使えん」: iPad Wi-Fi
+    // モデルでは cellularEntry の type 部分だけでは描画されない。
+    // 0=標準（type のみ） 1=キャリア名併記（iPad向け・既定）
+    // 2=全部入り（キャリア名＋suffix＋バッジ＋第2キャリアにも併記）。
+    // nil（旧保存JSON）は 1 として扱う。
+    var networkDisplayMode: Int?
     var secondaryCarrierOn = false; var secondaryCarrier = ""
     var secondaryCarrierBadgeOn = false; var secondaryCarrierBadge = ""
     var timeOn = false; var time = ""
@@ -62,6 +68,7 @@ struct SBArchiveConfig: Equatable, Codable {
         (networkTypeOn ?? false)
     }
     var networkTypeEnabled: Bool { networkTypeOn ?? false }
+    var networkMode: Int { networkDisplayMode ?? 1 }
 }
 
 enum StatusBarArchive {
@@ -184,7 +191,7 @@ enum StatusBarArchive {
             let clamped = max(0, min(5, bars ?? 4))
             let clampedType = max(0, min(15, type))
             let textRef: BPValue
-            if let carrier, !carrier.isEmpty {
+            if let carrier {
                 textRef = .uid(add(.string(String(carrier.prefix(64)))))
             } else {
                 textRef = .uid(0)
@@ -317,12 +324,15 @@ enum StatusBarArchive {
         let hasPrimaryCellular = (config.carrierOn && !config.carrier.isEmpty) || config.gsmOn || config.carrierBadgeOn || config.networkTypeEnabled
         if hasPrimaryCellular {
             var name = config.carrierOn ? config.carrier : nil
-            let badge = config.carrierBadgeOn ? config.carrierBadge : nil
+            var badge = config.carrierBadgeOn ? config.carrierBadge : nil
             var bars = config.gsmOn ? config.gsmBars : nil
             var type = config.cellularType
             var suffix: String? = nil
             if config.networkTypeEnabled {
                 if bars == nil { bars = 4 }
+                let label = type == 99
+                    ? (config.networkCustomText ?? "")
+                    : networkLabel(forType: type)
                 if type == 98 { // 圏外
                     type = 0
                     if name == nil || name?.isEmpty == true { name = "圏外" }
@@ -331,15 +341,46 @@ enum StatusBarArchive {
                     type = 0
                     suffix = config.networkCustomText
                 }
+                // 2.2.1 代替表示ルート: type 部分が描画されない iPad でも
+                // 文字列系 entry（実際に表示されるキャリア名）へ併記して見せる。
+                if config.networkMode >= 1, !label.isEmpty, type != 98 {
+                    if let current = name, !current.isEmpty {
+                        if !current.contains(label) { name = "\(current) \(label)" }
+                    } else {
+                        name = label
+                    }
+                    if suffix == nil { suffix = label }
+                }
+                if config.networkMode >= 2, !label.isEmpty,
+                   badge == nil || badge?.isEmpty == true {
+                    badge = label
+                }
+                if name == nil { name = "" }
             }
             dataPairs.append(("cellularEntry", .uid(addCellular(name, badge: badge, bars: bars, type: type, suffix: suffix))))
         }
-        if (config.secondaryCarrierOn && !config.secondaryCarrier.isEmpty) || config.secondaryGsmOn || config.secondaryCarrierBadgeOn {
-            let name = config.secondaryCarrierOn ? config.secondaryCarrier : nil
-            let badge = config.secondaryCarrierBadgeOn ? config.secondaryCarrierBadge : nil
-            let bars = config.secondaryGsmOn ? config.secondaryGsmBars : nil
-            let secondaryType = hasPrimaryCellular ? 0 : config.cellularType
-            dataPairs.append(("secondaryCellularEntry", .uid(addCellular(name, badge: badge, bars: bars, type: secondaryType))))
+        let mode2Secondary = config.networkTypeEnabled && config.networkMode >= 2
+            && config.cellularType != 98
+        if (config.secondaryCarrierOn && !config.secondaryCarrier.isEmpty) || config.secondaryGsmOn || config.secondaryCarrierBadgeOn || mode2Secondary {
+            var name = config.secondaryCarrierOn ? config.secondaryCarrier : nil
+            var badge = config.secondaryCarrierBadgeOn ? config.secondaryCarrierBadge : nil
+            var bars = config.secondaryGsmOn ? config.secondaryGsmBars : nil
+            var secondaryType = hasPrimaryCellular ? 0 : config.cellularType
+            var secondarySuffix: String? = nil
+            if mode2Secondary {
+                let label = config.cellularType == 99
+                    ? (config.networkCustomText ?? "")
+                    : networkLabel(forType: config.cellularType)
+                if !label.isEmpty {
+                    if name == nil || name?.isEmpty == true { name = label }
+                    else if !(name?.contains(label) ?? false) { name = "\(name ?? "") \(label)" }
+                    if badge == nil || badge?.isEmpty == true { badge = label }
+                    secondarySuffix = label
+                    secondaryType = config.cellularType == 99 ? 0 : config.cellularType
+                    if bars == nil { bars = 4 }
+                }
+            }
+            dataPairs.append(("secondaryCellularEntry", .uid(addCellular(name, badge: badge, bars: bars, type: secondaryType, suffix: secondarySuffix))))
         }
         if config.timeOn && !config.time.isEmpty {
             let entryIdx = addStringEntry(config.time)
