@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 enum GestaltPlusDestination: String, CaseIterable, Identifiable {
     case gestalt, catalog, statusBar, posterBoard, lockQuickActions, wallpaperCatalog, keypad
@@ -245,6 +246,17 @@ struct GestaltPlusHomeView: View {
                         .font(.subheadline)
                 }
                 Toggle("起動時に戻りを検出したら確認なしで再適用", isOn: $desiredAutoReapply)
+                Button {
+                    Task {
+                        _ = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+                        await MainActor.run {
+                            UIPasteboard.general.string = mgPersistenceDiagnosticText()
+                            revertedNote = "永続化診断をコピーしました。適用直後と純正再起動後の2回分を送ると原因が特定できます"
+                        }
+                    }
+                } label: {
+                    Label("永続化診断をコピー（再起動前後で比較用）", systemImage: "doc.on.doc")
+                }
                 if DesiredStateStore.hasDesiredState {
                     ShareLink(item: DesiredStateStore.fileURL) {
                         Label("希望状態プロファイルを書き出し", systemImage: "square.and.arrow.up")
@@ -256,7 +268,7 @@ struct GestaltPlusHomeView: View {
             } header: {
                 Text("永続化（希望状態）")
             } footer: {
-                Text("再起動で残る／消える項目（正直な一覧）：【残る見込み】原位書き込み（inode・所有権維持）で書いた CacheExtra／CacheData スロット（Erosion-CN 上流は再起動後も残ると明記）。【消える原因候補】非キャッシュキー（RegionInfo 等）やスロット専用キーを CacheExtra に混ぜると起動時のキャッシュ校验で全体が再構築され全部消えます。2.2.3 から書き込み直前に必ず掃除します。【開けば直る】それでも戻った項目は、起動時自動再適用（既定 ON）が希望状態との差分を検出して CacheExtra＋CacheData スロット＋ステータスバー上書きを確認なしで一括再適用します。反映には Respring、スロット・地域・機種まわりは冷再起動が要ります。【限界】常駐デーモンは脱獄なしでは不可能で、再起動直後に自動で開く仕組みも iOS にありません（ショートカットのオートメーションに再起動トリガーは無い）。再起動後は Gestalt+ を1回開いてください。ショートカットで「URLを開く: gestaltplus://reapply」を作るとホーム画面から1タップで開けます。編集は Gestalt+ 一本化が安全です。")
+                Text("再起動で残る／消える項目（正直な一覧）：【残る見込み】原位書き込み（inode・所有権維持）で書いた CacheExtra／CacheData スロット（Erosion-CN 上流は再起動後も残ると明記）。【消える原因候補】非キャッシュキー（RegionInfo 等）やスロット専用キーを CacheExtra に混ぜると起動時のキャッシュ校验で全体が再構築され全部消えます。2.2.3 から書き込み直前に必ず掃除し、2.2.4 で平文キー除去・スロット同期・スロット専用キーの CacheExtra 除去まで一般化しました（それでも 27.3 Beta 1 実機では消える報告があり、再起動で残るかは未確定です）。【開けば直る】それでも戻った項目は、起動時自動再適用（既定 ON）が希望状態との差分を検出して CacheExtra＋CacheData スロット＋ステータスバー上書きを確認なしで一括再適用します。反映には Respring、スロット・地域・機種まわりは冷再起動が要ります。【限界】常駐デーモンは脱獄なしでは不可能で、再起動直後に自動で開く仕組みも iOS にありません（ショートカットのオートメーションに再起動トリガーは無い）。再起動後は Gestalt+ を1回開いてください。ショートカットで「URLを開く: gestaltplus://reapply」を作るとホーム画面から1タップで開けます。編集は Gestalt+ 一本化が安全です。")
             }
 
             Section {

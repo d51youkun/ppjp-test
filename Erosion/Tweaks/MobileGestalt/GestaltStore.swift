@@ -246,7 +246,7 @@ enum MGKey {
 
     // Misaka26 / Nugget catalog additions (1.1.0, specification reference only)
     static let ipadApps = "9MZ5AdH43csAUajl/dU+IQ" // iPad app support, value [1, 2]
-    static let parallaxCapability = "UIParallaxCapability" // plain key, 0 disables parallax
+    static let parallaxCapability = "mmu76v66k1dAtghToInT8g" // UIParallaxCapability のハッシュ形式（2.2.4: 平文キーは起動時校验で全体再構築の原因候補のため使わない。MD5("MGCopyAnswer"+キー名) base64、Stark 等の既知値で検証済みの式）
     
     // lookup
     static let deviceClass = "+3Uf0Pm5F8Xy7Onyvko0vA" // DeviceClass
