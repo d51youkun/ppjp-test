@@ -1025,111 +1025,113 @@ struct ArchiveStatusBarEditorView: View {
         return lines.joined(separator: "\n")
     }
 
-    /// archive を plist として読み、STStatusBarData の項目と値を文字列化する。
+    /// archive を $objects グラフとして読み、構造全体と
+    /// STStatusBarData の項目・値を文字列化する（2.2.2）。
+    /// 旧実装は PropertyListSerialization の UID 表現を辞書と誤認して
+    /// 全参照解決に失敗し、常に「見つかりません」になっていた。
     private func describeArchive(_ data: Data) -> [String] {
-        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
-              let top = plist as? [String: Any],
-              let objects = top["$objects"] as? [Any] else {
-            return ["archive を plist として読めません（\(data.count) バイト）"]
+        guard let graph = StatusBarArchive.parseGraph(data) else {
+            return ["archive を読めません（\(data.count) バイト、bplist として解析失敗）"]
         }
-        func resolve(_ value: Any?) -> Any? {
-            if let uid = value as? [String: Any], let idx = uid["CF$UID"] as? Int,
-               objects.indices.contains(idx) {
-                return objects[idx]
+        var lines = ["archive サイズ: \(data.count) バイト / $objects: \(graph.objects.count) 件"]
+        lines.append("$top のキー: \(graph.top.map { $0.0 }.joined(separator: ", "))")
+        if let root = graph.root {
+            let rootClass = graph.className(of: root) ?? "?"
+            let rootKeys = (root.pairs ?? []).map { $0.0 }.sorted().joined(separator: ", ")
+            lines.append("root [\(rootClass)] のキー: \(rootKeys)")
+        } else {
+            lines.append("root が解決できません")
+        }
+        let classes = graph.classDefinitions.map { "[\($0.0)]\($0.1)" }.joined(separator: ", ")
+        lines.append("クラス定義一覧: \(classes.isEmpty ? "なし" : classes)")
+        guard let bar = graph.statusBarData else {
+            lines.append("STStatusBarData が見つかりません（上記クラス一覧が実構造です）")
+            return lines
+        }
+        let keys = (bar.pairs ?? []).map { $0.0 }.filter { $0 != "$class" }.sorted()
+        if keys.isEmpty { lines.append("STStatusBarData: 上書き項目なし") }
+        for key in keys {
+            guard let entry = graph.resolve(bar.value(forKey: key)), entry.pairs != nil else {
+                lines.append("\(key): （解決できません）")
+                continue
             }
-            return value
-        }
-        var lines = ["archive サイズ: \(data.count) バイト / $objects: \(objects.count) 件"]
-        for obj in objects {
-            guard let dict = obj as? [String: Any],
-                  let classRef = resolve(dict["$class"]) as? [String: Any],
-                  (classRef["$classname"] as? String) == "STStatusBarData" else { continue }
-            let keys = dict.keys.filter { $0 != "$class" }.sorted()
-            if keys.isEmpty { lines.append("STStatusBarData: 上書き項目なし") }
-            for key in keys {
-                guard let entry = resolve(dict[key]) as? [String: Any] else {
-                    lines.append("\(key): （解決できません）")
-                    continue
-                }
-                let entryClass = (resolve(entry["$class"]) as? [String: Any])?["$classname"] as? String ?? "?"
-                var parts: [String] = []
-                for k in entry.keys.filter({ $0 != "$class" }).sorted() {
-                    let v = resolve(entry[k])
-                    if let s = v as? String { parts.append("\(k)=\"\(s)\"") }
-                    else if let n = v as? NSNumber { parts.append("\(k)=\(n)") }
-                    else if v == nil || (v as? String) == "$null" { parts.append("\(k)=null") }
-                }
-                if key == "cellularEntry" || key == "secondaryCellularEntry" {
-                    lines.append("--- \(key) 全フィールド ---")
-                }
-                lines.append("\(key) [\(entryClass)]: \(parts.joined(separator: ", "))")
-                if key == "cellularEntry" || key == "secondaryCellularEntry",
-                   let typeNum = resolve(entry["type"]) as? NSNumber {
-                    lines.append("→ \(key) の通信表示: \(StatusBarArchive.networkLabel(forType: typeNum.intValue))（type=\(typeNum.intValue)）")
+            let entryClass = graph.className(of: entry) ?? "?"
+            var parts: [String] = []
+            for k in (entry.pairs ?? []).map({ $0.0 }).filter({ $0 != "$class" }).sorted() {
+                let v = graph.resolve(entry.value(forKey: k))
+                switch v {
+                case .string(let str): parts.append(str == "$null" ? "\(k)=null" : "\(k)=\"\(str)\"")
+                case .int(let n): parts.append("\(k)=\(n)")
+                case .bool(let b): parts.append("\(k)=\(b)")
+                case .null, .none: parts.append("\(k)=null")
+                case .other(let o): parts.append("\(k)=\(o)")
+                default: parts.append("\(k)=（複合）")
                 }
             }
+            if key == "cellularEntry" || key == "secondaryCellularEntry" {
+                lines.append("--- \(key) 全フィールド ---")
+            }
+            lines.append("\(key) [\(entryClass)]: \(parts.joined(separator: ", "))")
+            if key == "cellularEntry" || key == "secondaryCellularEntry",
+               let typeNum = graph.resolve(entry.value(forKey: "type"))?.intValue {
+                lines.append("→ \(key) の通信表示: \(StatusBarArchive.networkLabel(forType: Int(typeNum)))（type=\(typeNum)）")
+            }
         }
-        if lines.count == 1 { lines.append("STStatusBarData が見つかりません") }
         return lines
     }
 
     /// 永続化（2.1.1）: 既存 archive に入っている項目（他ツールが書いた
     /// もの含む）を設定へ取り込み、適用時に消してしまわないようにする。
     /// 自分の設定が OFF の項目だけ既存値を採用する（マージ）。
+    /// 2.2.2: 読回パーサを自前 bplist パーサへ差し替え（旧実装は UID
+    /// 解決に全失敗し、マージが一度も働いていなかった）。
     private func mergeExistingArchiveIntoConfig(_ data: Data) {
-        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
-              let top = plist as? [String: Any],
-              let objects = top["$objects"] as? [Any] else { return }
-        func resolve(_ value: Any?) -> Any? {
-            if let uid = value as? [String: Any], let idx = uid["CF$UID"] as? Int,
-               objects.indices.contains(idx) {
-                return objects[idx]
-            }
-            return value
+        guard let graph = StatusBarArchive.parseGraph(data),
+              let bar = graph.statusBarData else {
+            appendLog("既存 archive を読めませんでした。適用すると新しい archive に置き換わります（適用前バックアップは保存されます）")
+            return
         }
-        for obj in objects {
-            guard let dict = obj as? [String: Any],
-                  let classRef = resolve(dict["$class"]) as? [String: Any],
-                  (classRef["$classname"] as? String) == "STStatusBarData" else { continue }
-            func entry(_ key: String) -> [String: Any]? {
-                resolve(dict[key]) as? [String: Any]
+        func entry(_ key: String) -> StatusBarArchive.ArchiveNode? {
+            graph.resolve(bar.value(forKey: key))
+        }
+        func disabled(_ key: String) -> Bool {
+            guard let e = entry(key) else { return false }
+            return (graph.resolve(e.value(forKey: "enabled"))?.boolValue ?? true) == false
+        }
+        if disabled("vpnEntry") { config.hideVPN = true }
+        if disabled("locationEntry") { config.hideLocation = true }
+        if disabled("rotationLockEntry") { config.hideRotationLock = true }
+        if disabled("alarmEntry") { config.hideAlarm = true }
+        if disabled("ringerSilenceEntry") { config.hideRingerSilence = true }
+        if disabled("quietModeEntry") { config.hideQuietMode = true }
+        if disabled("bluetoothEntry") { config.hideBluetooth = true }
+        if let cell = entry("cellularEntry") {
+            if !config.carrierOn,
+               let name = graph.resolve(cell.value(forKey: "string"))?.stringValue,
+               !name.isEmpty, name != "$null" {
+                config.carrierOn = true
+                config.carrier = name
             }
-            func disabled(_ key: String) -> Bool {
-                guard let e = entry(key) else { return false }
-                return ((e["enabled"] as? NSNumber)?.boolValue ?? true) == false
+            if !config.gsmOn,
+               let bars = graph.resolve(cell.value(forKey: "displayValue"))?.intValue {
+                config.gsmOn = true
+                config.gsmBars = max(0, min(4, Int(bars)))
             }
-            if disabled("vpnEntry") { config.hideVPN = true }
-            if disabled("locationEntry") { config.hideLocation = true }
-            if disabled("rotationLockEntry") { config.hideRotationLock = true }
-            if disabled("alarmEntry") { config.hideAlarm = true }
-            if disabled("ringerSilenceEntry") { config.hideRingerSilence = true }
-            if disabled("quietModeEntry") { config.hideQuietMode = true }
-            if disabled("bluetoothEntry") { config.hideBluetooth = true }
-            if let cell = entry("cellularEntry") {
-                if !config.carrierOn, let name = resolve(cell["string"]) as? String, !name.isEmpty {
-                    config.carrierOn = true
-                    config.carrier = name
-                }
-                if !config.gsmOn, let bars = (cell["displayValue"] as? NSNumber)?.intValue {
-                    config.gsmOn = true
-                    config.gsmBars = max(0, min(4, bars))
-                }
-                if !config.networkTypeEnabled,
-                   let type = (cell["type"] as? NSNumber)?.intValue {
-                    config.networkTypeOn = true
-                    config.cellularType = type
-                }
+            if !config.networkTypeEnabled,
+               let type = graph.resolve(cell.value(forKey: "type"))?.intValue {
+                config.networkTypeOn = true
+                config.cellularType = Int(type)
             }
-            if let wifi = entry("wifiEntry"), !config.wifiOn,
-               let bars = (wifi["displayValue"] as? NSNumber)?.intValue {
-                config.wifiOn = true
-                config.wifiBars = max(0, min(3, bars))
-            }
-            if let batt = entry("mainBatteryEntry"), !config.batteryOn,
-               let cap = (batt["capacity"] as? NSNumber)?.intValue {
-                config.batteryOn = true
-                config.battery = max(0, min(100, cap))
-            }
+        }
+        if let wifi = entry("wifiEntry"), !config.wifiOn,
+           let bars = graph.resolve(wifi.value(forKey: "displayValue"))?.intValue {
+            config.wifiOn = true
+            config.wifiBars = max(0, min(3, Int(bars)))
+        }
+        if let batt = entry("mainBatteryEntry"), !config.batteryOn,
+           let cap = graph.resolve(batt.value(forKey: "capacity"))?.intValue {
+            config.batteryOn = true
+            config.battery = max(0, min(100, Int(cap)))
         }
     }
 
@@ -1196,6 +1198,10 @@ struct ArchiveStatusBarEditorView: View {
         if let previous {
             try? previous.write(to: Self.preApplyURL, options: .atomic)
             mgExcludeFromCloudBackup(Self.preApplyURL)
+        }
+        if let previous,
+           StatusBarArchive.parseGraph(previous)?.statusBarData == nil {
+            appendLog("警告: 既存 archive が読めないため、正しい archive に置き換えます（他ツール分があっても引き継げません。適用前バックアップ保存済み）")
         }
         appendLog("書き込み開始: サイズ=\(data.count) 既存ファイル=\(previous != nil)")
         let res = writeFileAtomically(data, to: targetURL, createIfMissing: true)

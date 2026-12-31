@@ -813,3 +813,258 @@ enum StatusBarArchive {
         }
     }
 }
+
+// MARK: - archive 読回パーサ（2.2.2）
+//
+// 2.2.1 実機ログで「archive は存在し $objects 19 件あるのに
+// STStatusBarData が見つかりません」となった原因は読回側のバグ:
+// PropertyListSerialization で binary plist を読むと UID 参照は
+// ["CF$UID": n] 辞書にはならず（それは XML 形式での表現）、
+// CFKeyedArchiverUID オブジェクトとして返るため、辞書前提の
+// resolve() が全参照で失敗していた。生成側 archive 自体は
+// Facet 準拠で、VPN 非表示が実機で効いたこととも整合する。
+// ここでは Foundation の表現に依存しない自前 bplist パーサで
+// $objects グラフを直接読む。XML 形式の archive（他ツール製）も
+// フォールバックで読めるようにする。
+extension StatusBarArchive {
+    enum ArchiveNode {
+        case dict([(String, ArchiveNode)])
+        case array([ArchiveNode])
+        case string(String)
+        case int(Int64)
+        case bool(Bool)
+        case uid(Int)
+        case null
+        case other(String)
+
+        var pairs: [(String, ArchiveNode)]? {
+            if case .dict(let p) = self { return p }
+            return nil
+        }
+        func value(forKey key: String) -> ArchiveNode? {
+            pairs?.first { $0.0 == key }?.1
+        }
+        var stringValue: String? {
+            if case .string(let s) = self { return s }
+            return nil
+        }
+        var intValue: Int64? {
+            switch self {
+            case .int(let v): return v
+            case .bool(let b): return b ? 1 : 0
+            default: return nil
+            }
+        }
+        var boolValue: Bool? {
+            switch self {
+            case .bool(let b): return b
+            case .int(let v): return v != 0
+            default: return nil
+            }
+        }
+    }
+
+    struct ArchiveGraph {
+        /// $objects の中身（UID の参照先）。
+        let objects: [ArchiveNode]
+        /// $top の中身。
+        let top: [(String, ArchiveNode)]
+
+        func resolve(_ node: ArchiveNode?) -> ArchiveNode? {
+            guard let node else { return nil }
+            if case .uid(let idx) = node, objects.indices.contains(idx) {
+                return objects[idx]
+            }
+            return node
+        }
+
+        func className(of node: ArchiveNode?) -> String? {
+            guard let dict = resolve(node),
+                  let classDict = resolve(dict.value(forKey: "$class")) else { return nil }
+            return classDict.value(forKey: "$classname")?.stringValue
+        }
+
+        /// $objects 内の全 $classname（クラス定義オブジェクト）を
+        /// インデックス付きで列挙する。診断用。
+        var classDefinitions: [(Int, String)] {
+            objects.enumerated().compactMap { idx, obj in
+                guard let name = obj.value(forKey: "$classname")?.stringValue else { return nil }
+                return (idx, name)
+            }
+        }
+
+        /// $top.root を解決した root オブジェクト。
+        var root: ArchiveNode? {
+            resolve(top.first { $0.0 == "root" }?.1)
+        }
+
+        /// STStatusBarData を root.statusBarData 経由で辿り、
+        /// 無ければ $objects 全走査でクラス名一致を探す。
+        var statusBarData: ArchiveNode? {
+            if let viaRoot = resolve(root?.value(forKey: "statusBarData")),
+               viaRoot.pairs != nil {
+                return viaRoot
+            }
+            return objects.first { className(of: $0) == "STStatusBarData" }
+        }
+    }
+
+    /// archive データを $objects グラフとして読む。読めなければ nil。
+    static func parseGraph(_ data: Data) -> ArchiveGraph? {
+        if data.starts(with: Data("bplist00".utf8)) {
+            return parseBinaryGraph(data)
+        }
+        return parseXMLGraph(data)
+    }
+
+    private static func graph(fromTopNode topNode: ArchiveNode) -> ArchiveGraph? {
+        guard let objectsNode = topNode.value(forKey: "$objects"),
+              case .array(let objects) = objectsNode else { return nil }
+        let top = topNode.value(forKey: "$top")?.pairs ?? []
+        return ArchiveGraph(objects: objects, top: top)
+    }
+
+    // MARK: binary plist 自前パーサ
+
+    private static func parseBinaryGraph(_ data: Data) -> ArchiveGraph? {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 8 + 32 else { return nil }
+        let trailer = bytes.count - 32
+        let offsetSize = Int(bytes[trailer + 6])
+        let refSize = Int(bytes[trailer + 7])
+        func beInt(_ start: Int, _ count: Int) -> Int64 {
+            var v: Int64 = 0
+            for i in 0..<count { v = (v << 8) | Int64(bytes[start + i]) }
+            return v
+        }
+        let objectCount = Int(beInt(trailer + 8, 8))
+        let topIndex = Int(beInt(trailer + 16, 8))
+        let offsetTable = Int(beInt(trailer + 24, 8))
+        guard offsetSize > 0, offsetSize <= 8, refSize > 0, refSize <= 8,
+              objectCount > 0, objectCount < 1_000_000,
+              topIndex >= 0, topIndex < objectCount,
+              offsetTable >= 8, offsetTable + objectCount * offsetSize <= trailer else { return nil }
+        var offsets: [Int] = []
+        for i in 0..<objectCount {
+            offsets.append(Int(beInt(offsetTable + i * offsetSize, offsetSize)))
+        }
+
+        func parseObject(_ index: Int, depth: Int) -> ArchiveNode? {
+            guard depth < 64, offsets.indices.contains(index) else { return nil }
+            var pos = offsets[index]
+            guard pos >= 8, pos < offsetTable else { return nil }
+            let marker = bytes[pos]; pos += 1
+            let type = marker & 0xF0
+            var info = Int(marker & 0x0F)
+            // 拡張カウント（info == 0xF のとき直後に int オブジェクト）
+            func readCount() -> Int? {
+                if info != 0x0F { return info }
+                guard pos < offsetTable else { return nil }
+                let intMarker = bytes[pos]; pos += 1
+                guard intMarker & 0xF0 == 0x10 else { return nil }
+                let n = 1 << Int(intMarker & 0x0F)
+                guard n <= 8, pos + n <= offsetTable else { return nil }
+                let v = beInt(pos, n); pos += n
+                guard v >= 0, v < 1_000_000 else { return nil }
+                return Int(v)
+            }
+            func readRef() -> Int? {
+                guard pos + refSize <= offsetTable else { return nil }
+                let v = Int(beInt(pos, refSize)); pos += refSize
+                return v
+            }
+            switch type {
+            case 0x00:
+                switch info {
+                case 0x0: return .null
+                case 0x8: return .bool(false)
+                case 0x9: return .bool(true)
+                default: return .other("simple(\(info))")
+                }
+            case 0x10:
+                let n = 1 << info
+                guard n <= 8, pos + n <= offsetTable else { return nil }
+                var v = beInt(pos, n)
+                // 符号拡張（最上位ビットが立っていれば負数）
+                if n < 8, bytes[pos] & 0x80 != 0 { v -= Int64(1) << Int64(n * 8) }
+                return .int(v)
+            case 0x20:
+                return .other("real")
+            case 0x30:
+                return .other("date")
+            case 0x40:
+                guard let count = readCount() else { return nil }
+                return .other("data(\(count)バイト)")
+            case 0x50:
+                guard let count = readCount(), pos + count <= offsetTable else { return nil }
+                return .string(String(decoding: bytes[pos..<(pos + count)], as: UTF8.self))
+            case 0x60:
+                guard let count = readCount(), pos + count * 2 <= offsetTable else { return nil }
+                var units: [UInt16] = []
+                for i in 0..<count {
+                    units.append(UInt16(bytes[pos + i * 2]) << 8 | UInt16(bytes[pos + i * 2 + 1]))
+                }
+                return .string(String(decoding: units, as: UTF16.self))
+            case 0x80:
+                let n = info + 1
+                guard n <= 8, pos + n <= offsetTable else { return nil }
+                return .uid(Int(beInt(pos, n)))
+            case 0xA0, 0xC0:
+                guard let count = readCount() else { return nil }
+                var items: [ArchiveNode] = []
+                for _ in 0..<count {
+                    guard let ref = readRef(), let item = parseObject(ref, depth: depth + 1) else { return nil }
+                    items.append(item)
+                }
+                return .array(items)
+            case 0xD0:
+                guard let count = readCount() else { return nil }
+                var keyRefs: [Int] = []
+                for _ in 0..<count {
+                    guard let ref = readRef() else { return nil }
+                    keyRefs.append(ref)
+                }
+                var pairs: [(String, ArchiveNode)] = []
+                for keyRef in keyRefs {
+                    guard let valueRef = readRef(),
+                          let keyNode = parseObject(keyRef, depth: depth + 1),
+                          let key = keyNode.stringValue,
+                          let value = parseObject(valueRef, depth: depth + 1) else { return nil }
+                    pairs.append((key, value))
+                }
+                return .dict(pairs)
+            default:
+                return .other("型0x\(String(type, radix: 16))")
+            }
+        }
+
+        guard let topNode = parseObject(topIndex, depth: 0) else { return nil }
+        return graph(fromTopNode: topNode)
+    }
+
+    // MARK: XML plist フォールバック（他ツール製 archive 用）
+
+    private static func parseXMLGraph(_ data: Data) -> ArchiveGraph? {
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) else {
+            return nil
+        }
+        func convert(_ value: Any) -> ArchiveNode {
+            if let dict = value as? [String: Any] {
+                if dict.count == 1, let uid = dict["CF$UID"] as? NSNumber {
+                    return .uid(uid.intValue)
+                }
+                return .dict(dict.map { ($0.key, convert($0.value)) })
+            }
+            if let array = value as? [Any] { return .array(array.map(convert)) }
+            if let string = value as? String { return .string(string) }
+            if let number = value as? NSNumber {
+                if CFGetTypeID(number as CFTypeRef) == CFBooleanGetTypeID() {
+                    return .bool(number.boolValue)
+                }
+                return .int(number.int64Value)
+            }
+            return .other(String(describing: type(of: value)))
+        }
+        return graph(fromTopNode: convert(plist))
+    }
+}
