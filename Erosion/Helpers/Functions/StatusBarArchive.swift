@@ -37,11 +37,19 @@ struct SBArchiveConfig: Equatable, Codable {
     var hideVPN = false; var hideLocation = false; var hideRotationLock = false
     var hideAlarm = false; var hideRingerSilence = false; var hideQuietMode = false
     var hideBluetooth = false
+    // プライバシーインジケーター非表示の実験（2.1.0）。
+    // 公開実装（Facet）の STStatusBarData 項目一覧にマイク／カメラ／
+    // 画面収録の entry は無く、点は SpringBoard の
+    // SBSensorActivityDataProvider / SBRecordingIndicatorManager が
+    // 別経路で描くため、効かない可能性が高い。候補 entry 名で
+    // 無効化 entry を書いて実機判定できるようにする。
+    var hideMicrophone = false; var hideCamera = false; var hideScreenRecording = false
     var hasAnyOverride: Bool {
         carrierOn || carrierBadgeOn || secondaryCarrierOn || secondaryCarrierBadgeOn ||
         timeOn || batteryOn || gsmOn || secondaryGsmOn || wifiOn || breadcrumbOn ||
         hideVPN || hideLocation || hideRotationLock || hideAlarm ||
-        hideRingerSilence || hideQuietMode || hideBluetooth
+        hideRingerSilence || hideQuietMode || hideBluetooth ||
+        hideMicrophone || hideCamera || hideScreenRecording
     }
 }
 
@@ -310,6 +318,15 @@ enum StatusBarArchive {
         if config.hideBluetooth {
             dataPairs.append(("bluetoothEntry", .uid(addDisabledBluetoothEntry())))
         }
+        if config.hideMicrophone {
+            dataPairs.append(("microphoneEntry", .uid(addDisabledEntry())))
+        }
+        if config.hideCamera {
+            dataPairs.append(("cameraEntry", .uid(addDisabledEntry())))
+        }
+        if config.hideScreenRecording {
+            dataPairs.append(("screenRecordingEntry", .uid(addDisabledEntry())))
+        }
 
         dataPairs.append(("$class", classUID("STStatusBarData", ["STStatusBarData", "NSObject"])))
         objects[dataIndex] = .dict(dataPairs)
@@ -385,6 +402,9 @@ enum StatusBarArchive {
         "ringerSilenceEntry": "STStatusBarDataBoolEntry",
         "quietModeEntry": "STStatusBarDataQuietModeEntry",
         "bluetoothEntry": "STStatusBarDataBluetoothEntry",
+        "microphoneEntry": "STStatusBarDataEntry",
+        "cameraEntry": "STStatusBarDataEntry",
+        "screenRecordingEntry": "STStatusBarDataEntry",
     ]
 
     /// Pre-flight validation executed BEFORE touching SpringBoard's archive file.
@@ -442,7 +462,8 @@ enum StatusBarArchive {
                 return "SystemStatus decoded nil STStatusBarData"
             }
             for (key, expectedClass) in requiredEntryClasses {
-                if let entry = stObj.value(forKey: key) as? NSObject {
+                if stObj.responds(to: NSSelectorFromString(key)),
+                   let entry = stObj.value(forKey: key) as? NSObject {
                     let actualClass = NSStringFromClass(type(of: entry))
                     if actualClass != expectedClass {
                         return "SystemStatus subclass mismatch for \(key): expected \(expectedClass), got \(actualClass)"
@@ -515,6 +536,9 @@ enum StatusBarArchive {
             _ = coder.decodeObject(of: StrictBoolEntry.self, forKey: "ringerSilenceEntry")
             _ = coder.decodeObject(of: StrictQuietModeEntry.self, forKey: "quietModeEntry")
             _ = coder.decodeObject(of: StrictBluetoothEntry.self, forKey: "bluetoothEntry")
+            _ = coder.decodeObject(of: StrictBaseEntry.self, forKey: "microphoneEntry")
+            _ = coder.decodeObject(of: StrictBaseEntry.self, forKey: "cameraEntry")
+            _ = coder.decodeObject(of: StrictBaseEntry.self, forKey: "screenRecordingEntry")
         }
         func encode(with coder: NSCoder) { coder.failWithError(CocoaError(.featureUnsupported)) }
     }

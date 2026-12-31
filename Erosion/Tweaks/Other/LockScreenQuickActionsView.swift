@@ -132,7 +132,7 @@ struct LockScreenQuickActionsView: View {
             } header: {
                 HeaderLabel("両端ボタンの選択", symbol: "rectangle.bottomthird.inset.filled")
             } footer: {
-                Text("利用不可（iPad）：純正の編集画面にこの項目自体がなく、CoverSheet 側で端末種別により制限されているため、設定値を書いても iPad 実機では表示されませんでした。下の走査で関連設定が見つかった場合だけ書き換えを試せます。")
+                Text("利用不可（iPad・実機確定）：2.0.2 実機ログで PosterBoard 走査182件中、クイックアクション設定構造は無く、発見は無関係キー5件のみでした。iPad には両端ボタンの設定実体が無いため、選択しても表示されません。走査とログコピーは確認用に残しています。")
             }
 
             Section {
@@ -162,7 +162,7 @@ struct LockScreenQuickActionsView: View {
                 Button {
                     Task { await apply() }
                 } label: {
-                    Label("適用（走査して書き込み）", systemImage: "checkmark.circle")
+                    Label("走査のみ（書き込みは行いません）", systemImage: "magnifyingglass")
                 }
                 .disabled(isBusy)
                 .fontWeight(.semibold)
@@ -185,7 +185,7 @@ struct LockScreenQuickActionsView: View {
             } header: {
                 HeaderLabel("適用と復元", symbol: "wrench.and.screwdriver")
             } footer: {
-                Text("PosterBoard のロック画面設定と SpringBoard 設定を走査し、クイックアクション関連の既存設定があれば、初回バックアップ＋変更前スナップショット＋読回検証＋失敗時ロールバックで書き換えます。見つからない場合は形式を捏造せず、未発見として報告します。反映には Respring／再起動が必要な場合があります。")
+                Text("実機確定により、この画面は利用不可の整理表示です。走査は確認用で、書き込みは行いません（形式を捏造して壁紙ストアを壊さないため）。ログコピーは残しています。")
             }
 
             if !hits.isEmpty {
@@ -448,8 +448,10 @@ struct LockScreenQuickActionsView: View {
     private func apply() async {
         isBusy = true
         defer { isBusy = false }
-        appendLog("適用開始: 左=\(left.title) 右=\(right.title)")
+        appendLog("走査開始（利用不可・書き込みなし）: 左=\(left.title) 右=\(right.title)")
         await scan()
+        statusNote = "利用不可（実機確定）：クイックアクション設定構造が無いため書き込みは行いません。走査結果はログに残ります"
+        return
         let targetFiles = Array(Set(hits.map(\.filePath))).sorted()
         guard !targetFiles.isEmpty else {
             statusNote = "関連設定が見つからないため書き込みは行っていません。選択は保存済みです。ログをコピーして送ってください"

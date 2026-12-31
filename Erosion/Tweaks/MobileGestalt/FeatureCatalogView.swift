@@ -44,6 +44,10 @@ struct FeatureCatalogView: View {
     @AppStorage("catalogDeviceName") private var deviceName = ""
     @State private var spoofProductType = ""
     @State private var ogProductType = ""
+    /// Dynamic Island 強め（画面サブタイプ偽装）。危険項目解錠時のみ。
+    @AppStorage("catalogDynamicIslandStrong") private var dynamicIslandStrong = false
+    @State private var ogArtworkSubtype = 0
+    @State private var currentArtworkSubtype = 0
     @State private var ogDeviceName = ""
     /// 地域選択（1.2.0）。空文字 = 変更しない、"__original__" = 純正へ戻す、
     /// それ以外は国コード（LL / J / CH など）。明示選択＋危険項目解錠時のみ
@@ -263,11 +267,32 @@ struct FeatureCatalogView: View {
                         isOn: .constant(false))
                 .disabled(true)
 
-            PlainToggle("Dynamic Island",
-                        subtitle: isPadDevice ? "iPhone 専用です。iPad では設定表示のみで、画面サブタイプ偽装はレイアウト崩壊の危険があるため行いません" : "Dynamic Island の対応フラグです",
-                        infoType: .warning, infoTitle: "Dynamic Island について",
-                        infoMessage: "DeviceSupportsDynamicIsland フラグのみを変更します。iPad では物理的な島が無いため実表示は保証されません。画面サブタイプ（ArtworkDeviceSubType）の偽装は iPad では行いません。",
-                        isOn: store.mgKeyBinding([MGKey.island]))
+            VStack(alignment: .leading, spacing: 8) {
+                PlainToggle("Dynamic Island・標準（実験）",
+                            subtitle: "DeviceSupportsDynamicIsland フラグのみを有効化します（安全側）。iPad では設定表示だけ変わる可能性があります",
+                            infoType: .warning, infoTitle: "Dynamic Island について",
+                            infoMessage: "非対応機種で島を描かせる公開手法は、対応フラグに加えて画面サブタイプ（ArtworkDeviceSubType）を iPhone 14 Pro 系（2556 等）へ偽装する形です。位置は Gestalt キーでは指定できず、SpringBoard が画面の向きに応じて自動で置きます。希望位置（横向き=インカメラの下、縦向き=トップボタン側の面の真ん中）と一致するかは実機未確認で、ずれる可能性があります。",
+                            isOn: store.mgKeyBinding([MGKey.island]))
+                PlainToggle("Dynamic Island・強め（実験・危険）",
+                            subtitle: dangerUnlock
+                                ? "対応フラグに加え、画面サブタイプを 2556（iPhone 14 Pro）へ偽装します。表示崩れ・レイアウト崩壊・ブートループの危険があります。異常時はワンタップ復元／キャッシュ再構築で戻してください。位置指定はできず、SpringBoard の自動配置任せです（横=インカメラ下／縦=トップボタン面中央になるかは実機未確認）"
+                                : "ガード中：下の「危険項目の解錠」を ON にした場合のみ変更できます",
+                            isOn: $dynamicIslandStrong)
+                .disabled(!dangerUnlock)
+                Text("診断：DeviceSupportsDynamicIsland=\(store.isEnabled([MGKey.island]) ? "true" : "false") / 画面サブタイプ 現在=\(currentArtworkSubtype) 純正=\(ogArtworkSubtype) / 強め=\(dynamicIslandStrong ? "ON（適用で2556）" : "OFF")")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Button {
+                    UIPasteboard.general.string = "Gestalt+ Dynamic Island 診断\nDeviceSupportsDynamicIsland: \(store.isEnabled([MGKey.island]))\nArtworkDeviceSubType 現在: \(currentArtworkSubtype) 純正: \(ogArtworkSubtype)\n強め: \(dynamicIslandStrong)"
+                    Haptic.shared.notify(.success)
+                } label: {
+                    Label("Dynamic Island 診断をコピー", systemImage: "doc.on.doc")
+                        .font(.caption)
+                }
+                Text("試し方：まず標準だけ ON→適用→冷再起動→音楽再生やタイマー等の Live Activity で島が出るか横向き・縦向き両方で確認。出なければ危険項目を解錠して強めも ON→適用→冷再起動で再確認。位置が希望（横=インカメラの下、縦=トップボタンのある面の真ん中）と合うかスクショで送ってください")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             PlainToggle("80％充電上限", subtitle: "設定に充電上限の項目を表示します（純正対応端末では表示のみ）",
                         isOn: store.mgKeyBinding([MGKey.chargeLim]))
@@ -1009,6 +1034,12 @@ struct FeatureCatalogView: View {
         if let cacheExtra = current["CacheExtra"] as? NSDictionary,
            let artwork = cacheExtra[MGKey.artwork] as? NSDictionary {
             ogDeviceName = artwork["ArtworkDeviceProductDescription"] as? String ?? ""
+            currentArtworkSubtype = (artwork["ArtworkDeviceSubType"] as? NSNumber)?.intValue ?? 0
+            if let ogArt = (NSDictionary(contentsOf: MGURL.savedGestaltURL)?["CacheExtra"] as? NSDictionary)?[MGKey.artwork] as? NSDictionary {
+                ogArtworkSubtype = (ogArt["ArtworkDeviceSubType"] as? NSNumber)?.intValue ?? currentArtworkSubtype
+            } else {
+                ogArtworkSubtype = currentArtworkSubtype
+            }
             if deviceName.isEmpty { deviceName = ogDeviceName }
             if let prod = cacheExtra[MGKey.prodType] as? String, !prod.isEmpty {
                 spoofProductType = prod
@@ -1043,6 +1074,16 @@ struct FeatureCatalogView: View {
             cacheExtra[MGKey.prodType] = spoofProductType
         } else if !ogProductType.isEmpty {
             cacheExtra[MGKey.prodType] = ogProductType
+        }
+
+        // Dynamic Island 強め（2.1.0）: 解錠＋明示 ON のときだけ
+        // 画面サブタイプを 2556（iPhone 14 Pro）へ偽装する。
+        // それ以外は純正サブタイプへ固定し、残留させない。
+        if dangerUnlock, dynamicIslandStrong {
+            artwork["ArtworkDeviceSubType"] = 2556
+            cacheExtra[MGKey.island] = true
+        } else if ogArtworkSubtype > 0 {
+            artwork["ArtworkDeviceSubType"] = ogArtworkSubtype
         }
 
         // 地域選択（1.2.0）：危険項目解錠＋明示選択時のみ反映する。

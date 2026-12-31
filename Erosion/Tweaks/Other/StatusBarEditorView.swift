@@ -804,6 +804,17 @@ struct ArchiveStatusBarEditorView: View {
             .disabled(!isWritable)
 
             Section {
+                Toggle("マイクのオレンジ点を非表示（実験）", isOn: $config.hideMicrophone)
+                Toggle("カメラの緑点を非表示（実験）", isOn: $config.hideCamera)
+                Toggle("画面収録の赤い表示を非表示（実験）", isOn: $config.hideScreenRecording)
+            } header: {
+                HeaderLabel("プライバシーインジケーター（実験）", symbol: "record.circle")
+            } footer: {
+                Text("正直な見立て：公開実装のステータスバー項目一覧にマイク／カメラ／画面収録の entry は無く、点は SpringBoard のセンサー活動表示（SBSensorActivityDataProvider 等）が別経路で描くため、OS が意図的に消せなくしている可能性が高く、効かない見込みです。候補 entry 名（microphoneEntry 等）で無効化を書く実験として実装しています。試し方：ON→適用→Respring→ボイスメモ録音／カメラ起動／画面収録開始で点が出るか確認。出たままなら「ログを全部コピー」を送ってください（診断に書いた entry が残ります）。")
+            }
+            .disabled(!isWritable)
+
+            Section {
                 toggleText("キャリア名", isOn: $config.carrierOn, text: $config.carrier)
                 toggleText("キャリアのバッジ", isOn: $config.carrierBadgeOn, text: $config.carrierBadge)
                 toggleStepper("セルラー信号の本数", isOn: $config.gsmOn, value: $config.gsmBars, range: 0...4)
