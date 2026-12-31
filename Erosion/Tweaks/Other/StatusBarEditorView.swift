@@ -544,6 +544,38 @@ struct LegacyStatusBarEditorView: View {
         if logLines.count > 200 { logLines.removeFirst(logLines.count - 200) }
     }
 
+    /// セルラー完全偽装・強めの現在値（実機 MobileGestalt の CacheExtra）。
+    /// 5G+ ログ1回で「強め適用済みか」を切り分けるため（2.2.3）。
+    private func cellularStrongDiagnosticLines() -> [String] {
+        guard let live = PendingApply.liveDict(),
+              let extra = live["CacheExtra"] as? NSDictionary else {
+            return ["セルラー強め: 実機 MobileGestalt を読めませんでした"]
+        }
+        func flag(_ key: String) -> String {
+            (extra[key] as? NSNumber).map { $0.boolValue ? "true" : "false" } ?? "なし"
+        }
+        let telephony = flag(MGKey.telephony)
+        let cellularData = flag(MGKey.cellularDataCapability)
+        let hasBaseband = flag(MGKey.hasBaseband)
+        let productType = extra[MGKey.prodType] as? String ?? "なし"
+        let strongOn = telephony == "true" && cellularData == "true"
+        return [
+            "セルラー強め: \(strongOn ? "ON（適用済み）" : "OFF／未適用")",
+            "TelephonyCapability: CacheExtra=\(telephony)",
+            "CellularDataCapability: CacheExtra=\(cellularData)",
+            "HasBaseband: CacheExtra=\(hasBaseband)",
+            "ProductType: CacheExtra=\(productType)",
+        ]
+    }
+
+    private var cellularStrongStatusLine: String {
+        let lines = cellularStrongDiagnosticLines()
+        if lines.first?.contains("ON") == true {
+            return "セルラー強め：適用済みです。「モバイル通信」項目が出ている状態で通信表示を試してください。"
+        }
+        return "セルラー強め：未適用です。先に Gestalt タブ→危険項目を解錠→セルラー完全偽装・強め ON→適用→冷再起動すると、通信表示の枠が出る可能性があります。"
+    }
+
     private func fullLogText() -> String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
@@ -908,6 +940,7 @@ struct ArchiveStatusBarEditorView: View {
                     )) {
                         Text("キャリア名併記（iPad向け・推奨）").tag(1)
                         Text("全部入り（第2キャリア・バッジにも併記）").tag(2)
+                        Text("全部入り＋Wi-Fi非表示＋パンくず併記").tag(3)
                         Text("標準（typeのみ）").tag(0)
                     }
                 }
@@ -919,10 +952,33 @@ struct ArchiveStatusBarEditorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 }
+                Text(cellularStrongStatusLine)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                Button {
+                    // 組み合わせプリセット（2.2.3）: セルラー強め適用済みを
+                    // 前提に、5G+ 全部入り＋キャリア名明示＋電波4本を用意する。
+                    config.networkTypeOn = true
+                    config.cellularType = 11
+                    config.networkDisplayMode = 2
+                    config.carrierOn = true
+                    if config.carrier.isEmpty { config.carrier = "5G+" }
+                    config.gsmOn = true
+                    config.gsmBars = 4
+                    config.secondaryCarrierOn = true
+                    if config.secondaryCarrier.isEmpty { config.secondaryCarrier = "5G+" }
+                    config.secondaryGsmOn = true
+                    config.secondaryGsmBars = 4
+                } label: {
+                    Label("組み合わせプリセット：セルラー強め＋5G+全部入り", systemImage: "antenna.radiowaves.left.and.right")
+                }
+                Text("プリセットはステータスバー側の設定を用意するだけです。先に Gestalt タブでセルラー完全偽装・強めを適用して冷再起動し、「モバイル通信」項目が出ている状態で、ホームから一括適用（またはこの画面の適用）→Respring してください。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } header: {
                 HeaderLabel("電波・キャリア", symbol: "antenna.radiowaves.left.and.right")
             } footer: {
-                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。2.2.0 の実機確認で、iPad Wi-Fi モデルでは cellularEntry の type 値（5G=10、5G+=11 等）だけでは通信表示が出ませんでした。そのため既定の表示方式は「キャリア名併記」です：type に加えて、実際に表示されるキャリア名文字列へ「5G+」等を併記し、電波4本も書きます。キャリア名を設定している場合は「キャリア名 5G+」の形になります。それでも出ない場合は「全部入り」（第2キャリア・バッジ・suffix にも併記）を試してください。出ない場合は「ログを全部コピー」を送ってください（cellularEntry の全フィールドが残ります）。")
+                Text("表示だけの上書きです。実際の接続や電波の強さは変わりません。実機結果（2026-12-31）：セルラー完全偽装・強めを適用すると「モバイル通信」項目とセルラー電波アイコンは出ますが、「5G+」の文字はまだ出ていません。公開研究では、電波・通信種別の実状態は上流の STTelephonyStatusDomainDataProvider（CommCenter 側）が持ち、archive 上書きは下流の whole-object 置換とされています。セルラー強めで Telephony 系が有効化された今、上流が「圏外／SIM なし」状態で type を上書きしているか、iPad の配置に通信種別文字の枠自体が無い可能性があります。試す順番：①セルラー強め適用済み（Gestalt タブ→危険項目解錠→強め ON→適用→冷再起動）を確認 ②通信表示「5G+」＋表示方式「キャリア名併記」→適用→Respring ③「全部入り」で再適用 ④「全部入り＋Wi-Fi非表示＋パンくず併記」で再適用（Wi-Fi アイコン表示中に通信種別枠が抑えられていないかの切り分け） ⑤キャリア名を明示設定（例「5G+」）＋全部入り。それでも出なければ「ログを全部コピー」を送ってください（セルラー強めの ON/OFF と cellularEntry 全フィールドが残ります）。下の組み合わせプリセットで②〜④の土台を1タップで用意できます。")
             }
             .disabled(!isWritable)
 
@@ -1016,9 +1072,10 @@ struct ArchiveStatusBarEditorView: View {
             "対象: \(Self.filePath)",
             "ファイル存在: \(fileExists) / 書き込み可能: \(isWritable)",
             "状態: \(statusNote)",
-            "設定: 通信表示=\(config.networkTypeEnabled ? StatusBarArchive.networkLabel(forType: config.cellularType) : "変更なし") type=\(config.cellularType) 表示方式=\(config.networkMode)（0=標準 1=キャリア名併記 2=全部入り） キャリア名=\(config.carrierOn ? config.carrier : "未設定") 電波=\(config.gsmOn ? "\(config.gsmBars)本" : "未設定")",
-            "--- 診断（読回内容・cellularEntry 全フィールド含む）---"
+            "設定: 通信表示=\(config.networkTypeEnabled ? StatusBarArchive.networkLabel(forType: config.cellularType) : "変更なし") type=\(config.cellularType) 表示方式=\(config.networkMode)（0=標準 1=キャリア名併記 2=全部入り 3=全部入り＋Wi-Fi非表示＋パンくず併記） キャリア名=\(config.carrierOn ? config.carrier : "未設定") 電波=\(config.gsmOn ? "\(config.gsmBars)本" : "未設定")",
         ]
+        lines.append(contentsOf: cellularStrongDiagnosticLines())
+        lines.append("--- 診断（読回内容・cellularEntry 全フィールド含む）---")
         lines.append(contentsOf: diagnosticLines)
         lines.append("--- 操作ログ ---")
         lines.append(contentsOf: logLines)

@@ -38,7 +38,11 @@ struct SBArchiveConfig: Equatable, Codable {
     // 表示方式（2.2.1）。2.2.0 実機報告「5g+とか使えん」: iPad Wi-Fi
     // モデルでは cellularEntry の type 部分だけでは描画されない。
     // 0=標準（type のみ） 1=キャリア名併記（iPad向け・既定）
-    // 2=全部入り（キャリア名＋suffix＋バッジ＋第2キャリアにも併記）。
+    // 2=全部入り（キャリア名＋suffix＋バッジ＋第2キャリアにも併記）
+    // 3=全部入り＋Wi-Fi非表示＋パンくず併記（2.2.3。セルラー強め
+    //   適用済みでも「5G+」文字が出ない実機結果への追加の組み合わせ:
+    //   Wi-Fi アイコン表示中は通信種別文字の枠が抑えられる可能性と、
+    //   左側のパンくず文字列枠へ併記する経路を同時に試す）。
     // nil（旧保存JSON）は 1 として扱う。
     var networkDisplayMode: Int?
     var secondaryCarrierOn = false; var secondaryCarrier = ""
@@ -392,9 +396,34 @@ enum StatusBarArchive {
         }
         if config.wifiOn {
             dataPairs.append(("wifiEntry", .uid(addWifi(config.wifiBars))))
+        } else if config.networkTypeEnabled && config.networkMode >= 3
+                    && config.cellularType != 98 {
+            // 表示方式3: Wi-Fi アイコンを明示的に無効化して、通信種別
+            // 文字の描画枠が Wi-Fi 表示に抑えられていないか切り分ける。
+            let pairs: [(String, BPValue)] = [
+                ("displayRawValue", .int(0)),
+                ("displayValue", .int(0)),
+                ("enabled", .bool(false)),
+                ("lowDataModeActive", .bool(false)),
+                ("rawValue", .int(0)),
+                ("status", .int(0)),
+                ("string", .uid(0)),
+                ("type", .int(0)),
+                ("$class", classUID("STStatusBarDataWifiEntry", wifiChain)),
+            ]
+            dataPairs.append(("wifiEntry", .uid(add(.dict(pairs)))))
         }
         if config.breadcrumbOn && !config.breadcrumb.isEmpty {
             dataPairs.append(("backNavigationEntry", .uid(addStringEntry(config.breadcrumb))))
+        } else if config.networkTypeEnabled && config.networkMode >= 3
+                    && config.cellularType != 98 {
+            // 表示方式3: 左側のパンくず文字列枠へも通信表示を併記する。
+            let label = config.cellularType == 99
+                ? (config.networkCustomText ?? "")
+                : networkLabel(forType: config.cellularType)
+            if !label.isEmpty {
+                dataPairs.append(("backNavigationEntry", .uid(addStringEntry(label))))
+            }
         }
         if config.hideVPN {
             dataPairs.append(("vpnEntry", .uid(addDisabledEntry())))
