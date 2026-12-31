@@ -1,0 +1,111 @@
+# Temporary build host for Kernarium while Actions is disabled on
+# d51youkun/Kernarium. Checks out Kernarium main and runs its own
+# release script; publishes the IPA as a release here.
+name: Kernarium build
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: kernarium-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      UPSTREAM_TAG: andarium-1.4
+      BUILD_FLOOR: '27'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: d51youkun/Kernarium
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: src
+      - name: Prepare macOS build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          if ! xcrun --find metal >/dev/null 2>&1 || ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          brew install autoconf automake bison gettext gperf groff libtool make
+          for tool in bison gettext groff make; do
+            prefix=$(brew --prefix "$tool")
+            printf '%s\n' "$prefix/bin" >> "$GITHUB_PATH"
+          done
+          python3 -m venv "$RUNNER_TEMP/andarium-python"
+          "$RUNNER_TEMP/andarium-python/bin/python" -m pip install meson Mako PyYAML packaging
+          ln -s "$(brew --prefix bison)/bin/bison" "$RUNNER_TEMP/andarium-python/bin/bison"
+          "$RUNNER_TEMP/andarium-python/bin/bison" --version
+          /usr/bin/flex --version
+          rustup target add aarch64-apple-ios
+          printf '%s\n' "$RUNNER_TEMP/andarium-python/bin" >> "$GITHUB_PATH"
+          git -C src config --local user.name "$GITHUB_ACTOR"
+          git -C src config --local user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+      - name: Archive Andarium and package an unsigned IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/andarium-volume.XXXXXXXX")
+          mkdir "$scratch/base" "$scratch/work"
+          image="$scratch/build.asif"
+          diskutil image create blank --format ASIF --size 75g --volumeName AndariumBase --fs APFS "$image"
+          diskutil image attach --nobrowse --mountPoint "$scratch/base" "$image"
+          trap 'diskutil eject "$scratch/base" || true' EXIT
+          container=$(diskutil info -plist "$scratch/base" | plutil -extract APFSContainerReference raw -o - -)
+          label="AndariumBuild-${scratch##*.}"
+          diskutil apfs addVolume "$container" APFSX "$label" -nomount
+          device=$(diskutil apfs list -plist "$container" | python3 -c '
+          import plistlib, sys
+          volumes = plistlib.loads(sys.stdin.buffer.read())["Containers"][0]["Volumes"]
+          print(next(volume["DeviceIdentifier"] for volume in volumes if volume["Name"] == sys.argv[1]))
+          ' "$label")
+          diskutil mount nobrowse -mountPoint "$scratch/work" "$device"
+          touch "$scratch/work/case-probe"
+          test ! -e "$scratch/work/CASE-PROBE"
+          rm "$scratch/work/case-probe"
+          df -h "$scratch/work" "$RUNNER_TEMP"
+          (cd src && bash Andarium/scripts/build-upstream-release.sh "$UPSTREAM_TAG" "$BUILD_FLOOR" 1 "$scratch/work/build")
+          mkdir "$RUNNER_TEMP/andarium-publish"
+          cp "$scratch/work/build/publish/"* "$RUNNER_TEMP/andarium-publish/"
+          ls -la "$RUNNER_TEMP/andarium-publish"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: andarium-release
+          path: ${{ runner.temp }}/andarium-publish/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: andarium-release
+          path: publish
+      - name: Publish the IPA and its corresponding source
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd publish && sha256sum --check SHA256SUMS && ls -la)
+          tag="kernarium-1.4.0-28"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft \
+              --title "Kernarium 1.4.0 (28)" \
+              --notes "Unsigned iOS IPA. Re-sign it before installing. Android only: Windows/QEMU removed. Built from d51youkun/Kernarium main against upstream andarium-1.4; the exact merged source is attached. Published here while Actions is disabled on the Kernarium repository."
+          fi
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber publish/*
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
