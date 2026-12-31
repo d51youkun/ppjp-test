@@ -294,6 +294,21 @@ enum MGKey {
     static let cellularDataCapability = "k0rC7smY1sjVXxjCLHVeJA" // CellularDataCapability
     static let tetheringCapability = "xSh3mf5+Zuoz6xhxEah0zQ" // DeviceSupportsTethering
     static let supportedDeviceFamilies = "9MZ5AdH43csAUajl/dU+IQ" // SupportedDeviceFamilies（診断のみ）
+    // セルラー完全偽装・強め（2.1.0）: 公開 gestalt_query 一覧の実在キー。
+    // 一部キーは問い合わせ名が kebab-case（telephony / cellular-data / apn /
+    // cell-broadcast）で、どちらの名前のハッシュが CacheExtra に入るか
+    // 公開情報で確定できないため、両形式を書く（余分なキーは無害）。
+    static let telephonyKebab = "ZApuwHXWV8RCz0iVzMnqLw" // telephony
+    static let cellularDataKebab = "L5al7b+7JATD/izSJeH0aQ" // cellular-data
+    static let hasBaseband = "AJFQheZDyUbvI6RmBMT9Cg" // HasBaseband
+    static let apnCapability = "g9b89U/AXTtd//2tEk1Dyw" // APNCapability
+    static let apnKebab = "spGVujDEmyCzDznXozB3oA" // apn
+    static let cellBroadcast = "K0deZit9WJp08kND9wq7cQ" // CellBroadcastCapability
+    static let cellBroadcastKebab = "CN/XFuy/9Fdv0yE+28kwRQ" // cell-broadcast
+    static let deviceSupports4G = "eu8pUYR7yo+AlS9aojlgwg" // DeviceSupports4G
+    static let venice3G = "CgrU9s3DgLoemGDRXszlnQ" // 3GVeniceCapability（セルラー FaceTime）
+    static let callerID = "0tONs5niVymiPVtijnw9hg" // CallerIDCapability
+    static let telephonyMaxGen = "2IDxmg5KyAMBBi/b0rojgQ" // telephony-maximum-generation（診断のみ・型不明のため書かない）
     static let touchDelivery120Hz = "2OK50OGmkXM1ospsh766WQ"
     static let hearingAidEQ = "SMgTCc2v9AU2ziIHRX8qww"
     static let hearingAidLE = "RyXm3yMC4ejlFvwlEI509w"

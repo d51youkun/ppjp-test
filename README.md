@@ -25,7 +25,12 @@ Bundle ID・App Group・純正バックアップは引き継ぎます（上書�
   VPN アイコン非表示が実機成功。CarPlay は標準＋強めで設定項目が出現（ページは空白）
 - 2.1.0 で CarPlay 強め2（Telephony 系・運転中の集中モード・Siri・AWDL・
   AirPlay ミラーリング・セルラーデータ・テザリングの10キー、CacheExtra＋
-  解決できる CacheData スロット両書き）と診断拡張・車載機接続手順案内を追加
+  解決できる CacheData スロット両書き）と診断拡張・車載機接続手順案内を追加。
+  設定ページは pluginDoesNotExist（iPad では設定プラグイン未登録）で開けない
+  可能性が高く、ゴールは車載機への有線接続で映るかどうか
+- 2.1.0 でセルラー完全偽装・強め（セルラー版 ProductType＋Telephony／
+  CellularData／HasBaseband／APN 等16キー両書き、診断コピー付き）も追加。
+  モデム／eSIM は増えず通信はできない。地域・規制モデルには触れない
 
 上流: https://github.com/Kianuni/Erosion-CN
 ライセンス: GPL-3.0（LICENSE 参照）

@@ -507,6 +507,71 @@ struct FeatureCatalogView: View {
         }
     }
 
+
+    /// セルラー完全偽装・強めで書く能力キー一式（名前, ハッシュ, 根拠）。
+    /// 標準は上の機種偽装ピッカー（ProductType のみ）。強めは
+    /// セルラー版 ProductType＋この一式を CacheExtra と解決できる
+    /// CacheData スロットの両方へ書く。地域・規制モデルには触れない。
+    /// モデム／eSIM ハードは増えないため実際の通信はできない。
+    private var cellularStrongKeys: [(name: String, key: String, reason: String)] {
+        [
+            ("TelephonyCapability", MGKey.telephony, "電話能力の本体判定"),
+            ("telephony", MGKey.telephonyKebab, "同キーの kebab-case 問い合わせ名形式"),
+            ("CellularTelephonyCapability", MGKey.cellularTelephony, "セルラー電話能力"),
+            ("SystemTelephonyOfAnyKindCapability", MGKey.systemTelephonyAnyKind, "何らかの電話機能を持つかの粗い判定"),
+            ("CellularDataCapability", MGKey.cellularDataCapability, "セルラーデータ能力（モバイル通信項目の前提候補）"),
+            ("cellular-data", MGKey.cellularDataKebab, "同キーの kebab-case 形式"),
+            ("HasBaseband", MGKey.hasBaseband, "ベースバンド有無。CellularDataCapability と同義とされる"),
+            ("APNCapability", MGKey.apnCapability, "APN 設定能力"),
+            ("apn", MGKey.apnKebab, "同キーの kebab-case 形式"),
+            ("CellBroadcastCapability", MGKey.cellBroadcast, "緊急速報（セルブロードキャスト）能力"),
+            ("cell-broadcast", MGKey.cellBroadcastKebab, "同キーの kebab-case 形式"),
+            ("DeviceSupports4G", MGKey.deviceSupports4G, "4G セルラーデータ対応"),
+            ("3GVeniceCapability", MGKey.venice3G, "セルラー経由 FaceTime"),
+            ("CallerIDCapability", MGKey.callerID, "発信者番号表示能力"),
+            ("DeviceSupportsTethering", MGKey.tetheringCapability, "インターネット共有（セルラー版のみの項目）"),
+            ("DeviceSupportsTelephonyOverUSB", MGKey.telephonyOverUSB, "USB テレフォニー"),
+        ]
+    }
+
+    /// 純正 ProductType に対応するセルラー版（同サイズ・同世代）。
+    private var cellularProductType: String {
+        switch ogProductType {
+        case "iPad17,1": return "iPad17,2"
+        case "iPad17,3": return "iPad17,4"
+        case "iPad16,3": return "iPad16,4"
+        case "iPad16,5": return "iPad16,6"
+        case "iPad14,3": return "iPad14,4"
+        default: return "iPad17,2"
+        }
+    }
+
+    private var cellularStrongBinding: Binding<Bool> {
+        let keys = cellularStrongKeys.map(\.key)
+        let extraBinding = carPlayCacheExtraBinding(keys: keys)
+        let slotRules = keys.map { MGSlotRule(key: $0, targetValue: true, required: false) }
+        return Binding(
+            get: { extraBinding.wrappedValue && spoofProductType == cellularProductType },
+            set: { enabled in
+                extraBinding.wrappedValue = enabled
+                store.mgSlotRulesBinding(slotRules).wrappedValue = enabled
+                spoofProductType = enabled ? cellularProductType : ogProductType
+            }
+        )
+    }
+
+    private func cellularDiagnosticLines() -> [String] {
+        var lines = ["ProductType: 選択=\(spoofProductType) 純正=\(ogProductType)"]
+        for (name, key, _) in cellularStrongKeys {
+            let extra = (store.cacheExtra[key] as? NSNumber)?.boolValue
+            let og = (store.originalCacheExtraValue(forKey: key) as? NSNumber)?.boolValue
+            lines.append("\(name): CacheExtra=\(extra.map { $0 ? "true" : "false" } ?? "なし") 純正=\(og.map { $0 ? "true" : "false" } ?? "なし")")
+        }
+        let maxGen = store.cacheExtra[MGKey.telephonyMaxGen]
+        lines.append("telephony-maximum-generation: \(maxGen.map { "\($0)" } ?? "なし")（診断のみ）")
+        return lines
+    }
+
     private var spoofRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             Picker("機種偽装", selection: $spoofProductType) {
@@ -528,6 +593,29 @@ struct FeatureCatalogView: View {
                  : "ガード中：Face ID／Wi-Fi 破損の危険があるため、下の「危険項目の解錠」を ON にした場合のみ変更できます")
                 .font(.caption)
                 .foregroundStyle(.orange)
+            PlainToggle(
+                "セルラー完全偽装・強め（実験）",
+                subtitle: dangerUnlock
+                    ? "標準（ProductType のみ）に加え、\(cellularProductType) への偽装と Telephony／CellularData／HasBaseband／APN／CellBroadcast／4G／テザリング等の能力キー一式（kebab-case 形式含む16キー）を CacheExtra と解決できる CacheData スロットの両方に書きます。狙いは設定の「モバイル通信」項目・eSIM 追加画面・機内モード／モバイルデータ表示・ステータスバーのセルラー表示です。警告：Face ID／Wi-Fi／Siri AI が壊れる場合があります。モデム／eSIM ハードは増えないため実際の通信はできません。地域・規制モデルには触れません。OFF→適用→冷再起動で純正（\(ogProductType)＋関連キー削除）へ戻ります"
+                    : "ガード中：下の「危険項目の解錠」を ON にした場合のみ変更できます",
+                isOn: cellularStrongBinding
+            )
+            .disabled(!dangerUnlock)
+            ForEach(cellularDiagnosticLines(), id: \.self) { line in
+                Text(line)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                UIPasteboard.general.string = (["Gestalt+ セルラー偽装 診断"] + cellularDiagnosticLines()).joined(separator: "\n")
+                Haptic.shared.notify(.success)
+            } label: {
+                Label("セルラー偽装 診断をコピー", systemImage: "doc.on.doc")
+                    .font(.caption)
+            }
+            Text("試し方：危険項目を解錠→強め ON→「適用」→差分確認→冷再起動（電源オフ→オン）→設定に「モバイル通信」が出るか、設定→一般→情報の機種表示、Face ID・Wi-Fi・Siri AI が無事か確認。異常時は強め OFF→適用→冷再起動（またはワンタップ復元）。結果と「セルラー偽装 診断をコピー」を送ってください")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -678,10 +766,13 @@ struct FeatureCatalogView: View {
                 Label("CarPlay 診断をコピー", systemImage: "doc.on.doc")
                     .font(.caption)
             }
-            Text("試し方：標準＋強め＋強め2を全部 ON→「適用」→差分確認→冷再起動（電源オフ→オン）→設定→一般→CarPlay でページに中身（「利用可能な車」等）が出るか確認。")
+            Text("ゴールは車載機に繋いで映ることです。設定ページは「Error loading Settings Experience Content. pluginDoesNotExist」になる場合があります。これは設定アプリ側の CarPlay プラグインが iPad では登録されていないためで、開けなくても車載機との接続判定（carplayd／Stark 側）は別経路です。プラグイン実体はシステムボリューム側にあり、データ側へファイルを置いて登録する経路は公開仕様に無く、署名・許可リストの壁もあるため移植はできません。設定ページは諦めて接続を試してください")
+                .font(.caption)
+                .foregroundStyle(.orange)
+            Text("試し方：標準＋強め＋強め2を全部 ON→「適用」→差分確認→冷再起動（電源オフ→オン）→そのまま車へ有線接続（下の手順）。設定ページが開けるかは判定に使わないでください")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("車載機接続テスト：①車側で CarPlay を有効化（車の設定で Apple CarPlay／スマートフォン連携をオン）②Siri・Bluetooth・Wi-Fi をオン③まず有線：CarPlay 対応 USB ポートへデータ通信できるケーブルで接続し、iPad のロックを解除して許可ダイアログが出たら許可④反応が無ければ車画面の CarPlay ロゴをタップ⑤ワイヤレスは車をペアリングモードにして設定→一般→CarPlay→「利用可能な車」から選択。反応なしの場合は、設定ページのスクショと「CarPlay 診断をコピー」を送ってください")
+            Text("車載機接続テスト：①車側で CarPlay を有効化（車の設定で Apple CarPlay／スマートフォン連携をオン）②Siri・Bluetooth・Wi-Fi をオン③まず有線：CarPlay 対応 USB ポートへデータ通信できるケーブルで接続し、iPad のロックを解除して許可ダイアログが出たら許可④反応が無ければ車画面の CarPlay ロゴをタップ⑤ワイヤレスは車をペアリングモードにして設定→一般→CarPlay→「利用可能な車」から選択。反応があった場合（車画面に CarPlay 表示・iPad に許可ダイアログ等）も、なかった場合も、車画面と iPad 画面のスクショ＋「CarPlay 診断をコピー」を送ってください。ワイヤレスは設定ページが開けないとペアリング開始できない可能性が高いため、まず有線で判定してください")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
