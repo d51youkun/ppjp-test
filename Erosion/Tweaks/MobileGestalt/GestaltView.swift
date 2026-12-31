@@ -1370,11 +1370,28 @@ struct GestaltView: View {
 
     private func mgCommit(_ mgDictToApply: NSMutableDictionary) {
         do {
-            let cacheDataChanged = (mgBaselineDict["CacheData"] as? Data) != (mgDictToApply["CacheData"] as? Data)
-            let data = try PropertyListSerialization.data(fromPropertyList: mgDictToApply, format: .binary, options: 0)
+            // 永続化（2.1.1）マージ書き込み: 読み直した実機状態へ
+            // 自分の差分だけを差し替える。
+            var toWrite = mgDictToApply
+            if let liveData = try? Data(contentsOf: MGURL.fsGestaltURL),
+               let live = (try? PropertyListSerialization.propertyList(
+                    from: liveData, options: [], format: nil)) as? NSDictionary {
+                guard let merged = DesiredStateStore.mergeDelta(
+                    baseline: mgBaselineDict, candidate: mgDictToApply, live: live) else {
+                    Alertinator.shared.alert(
+                        title: "他の変更と競合しています",
+                        body: "画面を開いてから MobileGestalt が他ツール等で変更され、CacheData スロットも両方で変わっています。安全のため書き込みを中止しました。再読み込みしてから適用し直してください。")
+                    store.mgCurrentDict = mgLoadData()
+                    return
+                }
+                toWrite = merged
+            }
+            let cacheDataChanged = (mgBaselineDict["CacheData"] as? Data) != (toWrite["CacheData"] as? Data)
+            let data = try PropertyListSerialization.data(fromPropertyList: toWrite, format: .binary, options: 0)
             let res = mgWriteDetailed(data)
             
             if res.0 {
+                DesiredStateStore.save(candidate: toWrite)
                 print("[*] successfully overwrote and verified mobilegestalt!")
                 Haptic.shared.play(.soft)
                 store.mgCurrentDict = mgLoadData()

@@ -1055,6 +1055,66 @@ struct ArchiveStatusBarEditorView: View {
         return lines
     }
 
+    /// 永続化（2.1.1）: 既存 archive に入っている項目（他ツールが書いた
+    /// もの含む）を設定へ取り込み、適用時に消してしまわないようにする。
+    /// 自分の設定が OFF の項目だけ既存値を採用する（マージ）。
+    private func mergeExistingArchiveIntoConfig(_ data: Data) {
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
+              let top = plist as? [String: Any],
+              let objects = top["$objects"] as? [Any] else { return }
+        func resolve(_ value: Any?) -> Any? {
+            if let uid = value as? [String: Any], let idx = uid["CF$UID"] as? Int,
+               objects.indices.contains(idx) {
+                return objects[idx]
+            }
+            return value
+        }
+        for obj in objects {
+            guard let dict = obj as? [String: Any],
+                  let classRef = resolve(dict["$class"]) as? [String: Any],
+                  (classRef["$classname"] as? String) == "STStatusBarData" else { continue }
+            func entry(_ key: String) -> [String: Any]? {
+                resolve(dict[key]) as? [String: Any]
+            }
+            func disabled(_ key: String) -> Bool {
+                guard let e = entry(key) else { return false }
+                return ((e["enabled"] as? NSNumber)?.boolValue ?? true) == false
+            }
+            if disabled("vpnEntry") { config.hideVPN = true }
+            if disabled("locationEntry") { config.hideLocation = true }
+            if disabled("rotationLockEntry") { config.hideRotationLock = true }
+            if disabled("alarmEntry") { config.hideAlarm = true }
+            if disabled("ringerSilenceEntry") { config.hideRingerSilence = true }
+            if disabled("quietModeEntry") { config.hideQuietMode = true }
+            if disabled("bluetoothEntry") { config.hideBluetooth = true }
+            if let cell = entry("cellularEntry") {
+                if !config.carrierOn, let name = resolve(cell["string"]) as? String, !name.isEmpty {
+                    config.carrierOn = true
+                    config.carrier = name
+                }
+                if !config.gsmOn, let bars = (cell["displayValue"] as? NSNumber)?.intValue {
+                    config.gsmOn = true
+                    config.gsmBars = max(0, min(4, bars))
+                }
+                if !config.networkTypeEnabled,
+                   let type = (cell["type"] as? NSNumber)?.intValue {
+                    config.networkTypeOn = true
+                    config.cellularType = type
+                }
+            }
+            if let wifi = entry("wifiEntry"), !config.wifiOn,
+               let bars = (wifi["displayValue"] as? NSNumber)?.intValue {
+                config.wifiOn = true
+                config.wifiBars = max(0, min(3, bars))
+            }
+            if let batt = entry("mainBatteryEntry"), !config.batteryOn,
+               let cap = (batt["capacity"] as? NSNumber)?.intValue {
+                config.batteryOn = true
+                config.battery = max(0, min(100, cap))
+            }
+        }
+    }
+
     // MARK: - 読み込み・適用・復元
 
     private func loadState() async {
@@ -1074,6 +1134,7 @@ struct ArchiveStatusBarEditorView: View {
         isWritable = dirWritable && fileWritable
         if fileExists, let data = try? Data(contentsOf: URL(fileURLWithPath: Self.filePath)) {
             diagnosticLines = describeArchive(data)
+            mergeExistingArchiveIntoConfig(data)
             // 初回バックアップは上書きしない。
             if !fm.fileExists(atPath: Self.backupURL.path),
                !fm.fileExists(atPath: Self.noOriginalMarkerURL.path) {

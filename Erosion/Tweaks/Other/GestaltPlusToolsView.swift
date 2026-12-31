@@ -338,11 +338,25 @@ struct TweakProfilesView: View {
 
     private func apply(_ url: URL) {
         grantThen {
-            guard let data = try? Data(contentsOf: url) else {
+            guard let data = try? Data(contentsOf: url),
+                  let profileDict = (try? PropertyListSerialization.propertyList(
+                    from: data, options: [], format: nil)) as? NSDictionary,
+                  let liveData = try? Data(contentsOf: MGURL.fsGestaltURL),
+                  let liveDict = (try? PropertyListSerialization.propertyList(
+                    from: liveData, options: [], format: nil)) as? NSDictionary else {
                 status = "プロファイルを読めませんでした"
                 return
             }
-            let result = mgWriteDetailed(data)
+            // 永続化（2.1.1）: 全体上書きでなく、プロファイルの CacheExtra を
+            // 現在の実機状態へマージする（CacheData は実機側を維持）。
+            DesiredStateStore.save(candidate: profileDict)
+            guard let merged = DesiredStateStore.mergedCandidate(live: liveDict),
+                  let mergedData = try? PropertyListSerialization.data(
+                    fromPropertyList: merged, format: .binary, options: 0) else {
+                status = "マージ候補を作れませんでした"
+                return
+            }
+            let result = mgWriteDetailed(mergedData)
             status = result.0
                 ? "適用しました。再スプリングまたは再起動で反映されます。"
                 : "適用失敗: \(result.1)"

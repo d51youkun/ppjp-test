@@ -155,6 +155,12 @@ struct GestaltPlusHomeView: View {
     @State private var searchText = ""
     @State private var showSettings = false
     @EnvironmentObject var mgr: ErosionManager
+    // 永続化（2.1.1）: 希望状態との食い違い検出と再適用。
+    @AppStorage("desiredAutoReapply") private var desiredAutoReapply = false
+    @State private var revertedCount = 0
+    @State private var revertedNote = ""
+    @State private var pendingReapplyDiff: [String]? = nil
+    @State private var persistenceChecked = false
 
     private var filtered: [GestaltPlusDestination] {
         let all = GestaltPlusDestination.allCases
@@ -180,6 +186,46 @@ struct GestaltPlusHomeView: View {
                 Text("端末の状態")
             } footer: {
                 Text("Gestalt+ \(AppInfo.appVersion)（build \(AppInfo.appBuild)）— Erosion日本語版の集大成。Bundle IDとバックアップは引き継ぎます。")
+            }
+
+            Section {
+                if !DesiredStateStore.hasDesiredState {
+                    Text("希望状態はまだ保存されていません。Gestalt+ で適用すると自動で保存されます。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if revertedCount > 0 {
+                    Label("戻っている項目が \(revertedCount) 件あります", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .font(.subheadline.weight(.semibold))
+                    if !revertedNote.isEmpty {
+                        Text(revertedNote)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        prepareReapply()
+                    } label: {
+                        Label("全部再適用（差分確認つき）", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Label("希望状態と一致しています", systemImage: "checkmark.shield.fill")
+                        .foregroundStyle(.green)
+                        .font(.subheadline)
+                }
+                Toggle("起動時に戻りを検出したら確認なしで再適用", isOn: $desiredAutoReapply)
+                if DesiredStateStore.hasDesiredState {
+                    ShareLink(item: DesiredStateStore.fileURL) {
+                        Label("希望状態プロファイルを書き出し", systemImage: "square.and.arrow.up")
+                    }
+                }
+                Text("読み込みは「集大成ツール→Tweakプロファイル」から希望状態ファイルをプロファイルとして適用できます（CacheExtra を現在の実機状態へマージします）。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("永続化（希望状態）")
+            } footer: {
+                Text("編集ツールが2つあると戻る理由：他ツールが MobileGestalt 全体を古いスナップショットで上書きしたり、キャッシュ再構築で CacheExtra が消えたりするためです。Gestalt+ は適用直前に実機状態を読み直して自分の差分だけを差し替えるマージ書き込みをします。常駐デーモンは脱獄なしでは不可能なため、永続化は「Gestalt+ を開いたときに検出して直す」形です。編集は Gestalt+ 一本化が安全です。")
             }
 
             Section {
@@ -231,6 +277,100 @@ struct GestaltPlusHomeView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .onAppear { checkPersistence() }
+        .alert("全部再適用しますか？", isPresented: Binding(
+            get: { pendingReapplyDiff != nil },
+            set: { if !$0 { pendingReapplyDiff = nil } })) {
+            Button("キャンセル", role: .cancel) { pendingReapplyDiff = nil }
+            Button("再適用する") {
+                pendingReapplyDiff = nil
+                performReapply()
+            }
+        } message: {
+            Text((pendingReapplyDiff ?? []).joined(separator: "\n"))
+        }
+    }
+
+    // MARK: - 永続化（希望状態）
+
+    private func liveDict() -> NSDictionary? {
+        guard let data = try? Data(contentsOf: MGURL.fsGestaltURL),
+              let dict = (try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil)) as? NSDictionary else {
+            return nil
+        }
+        return dict
+    }
+
+    private func checkPersistence() {
+        Task {
+            _ = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+            await MainActor.run {
+                guard let live = liveDict() else {
+                    revertedNote = "MobileGestalt を読めないため比較できません（認可・署名を確認）"
+                    return
+                }
+                let keys = DesiredStateStore.revertedKeys(live: live)
+                var count = keys.count
+                var notes: [String] = []
+                if !keys.isEmpty {
+                    notes.append("Gestalt キー \(keys.count) 件が希望状態と食い違っています")
+                }
+                if DesiredStateStore.statusBarReverted() {
+                    count += 1
+                    notes.append("ステータスバー上書きファイルが消えています（ステータスバー編集で再適用してください）")
+                }
+                revertedCount = count
+                revertedNote = notes.joined(separator: "／")
+                if desiredAutoReapply, count > 0, !persistenceChecked {
+                    persistenceChecked = true
+                    performReapply()
+                } else {
+                    persistenceChecked = true
+                }
+            }
+        }
+    }
+
+    private func prepareReapply() {
+        guard let live = liveDict(),
+              let candidate = DesiredStateStore.mergedCandidate(live: live) else {
+            revertedNote = "希望状態または現在の MobileGestalt を読めませんでした"
+            return
+        }
+        let diffs = mgComputeDiff(from: live, to: candidate)
+        if diffs.isEmpty {
+            revertedNote = "差分はありません（ステータスバー分はステータスバー編集で再適用してください）"
+            return
+        }
+        let lines = diffs.prefix(20).map { "・\($0.label): \($0.beforeText) → \($0.afterText)" }
+        pendingReapplyDiff = ["変更 \(diffs.count) 件:"]
+            + lines
+            + (diffs.count > 20 ? ["…ほか \(diffs.count - 20) 件"] : [])
+            + ["CacheData スロットは現在の実機状態を維持します。"]
+    }
+
+    private func performReapply() {
+        Task {
+            _ = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+            await MainActor.run {
+                guard let live = liveDict(),
+                      let candidate = DesiredStateStore.mergedCandidate(live: live),
+                      let data = try? PropertyListSerialization.data(
+                        fromPropertyList: candidate, format: .binary, options: 0) else {
+                    revertedNote = "再適用候補を作れませんでした"
+                    return
+                }
+                let res = mgWriteDetailed(data)
+                if res.0 {
+                    DesiredStateStore.save(candidate: candidate)
+                    revertedNote = "再適用しました。反映には Respring または冷再起動が必要です。"
+                    checkPersistence()
+                } else {
+                    revertedNote = "再適用失敗: \(res.1)"
+                }
+            }
+        }
     }
 
     private var backupExists: Bool {

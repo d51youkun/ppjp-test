@@ -1185,10 +1185,29 @@ struct FeatureCatalogView: View {
 
     private func commit(_ candidate: NSMutableDictionary) {
         do {
-            let cacheDataChanged = (baselineDict["CacheData"] as? Data) != (candidate["CacheData"] as? Data)
-            let data = try PropertyListSerialization.data(fromPropertyList: candidate, format: .binary, options: 0)
+            // 永続化（2.1.1）マージ書き込み: 適用直前に実機状態を読み直し、
+            // 自分が変更するキーだけを差し替える。他ツールが書いたキーを
+            // 古いスナップショットで上書きしない。
+            var toWrite = candidate
+            if let liveData = try? Data(contentsOf: MGURL.fsGestaltURL),
+               let live = (try? PropertyListSerialization.propertyList(
+                    from: liveData, options: [], format: nil)) as? NSDictionary {
+                guard let merged = DesiredStateStore.mergeDelta(
+                    baseline: baselineDict, candidate: candidate, live: live) else {
+                    Alertinator.shared.alert(
+                        title: "他の変更と競合しています",
+                        body: "画面を開いてから MobileGestalt が他ツール等で変更され、CacheData スロットも両方で変わっています。安全のため書き込みを中止しました。再読み込みしてから適用し直してください。")
+                    hasLoaded = false
+                    loadDict()
+                    return
+                }
+                toWrite = merged
+            }
+            let cacheDataChanged = (baselineDict["CacheData"] as? Data) != (toWrite["CacheData"] as? Data)
+            let data = try PropertyListSerialization.data(fromPropertyList: toWrite, format: .binary, options: 0)
             let res = mgWriteDetailed(data)
             guard res.0 else { throw NSError(domain: "Erosion.Catalog", code: 4, userInfo: [NSLocalizedDescriptionKey: res.1]) }
+            DesiredStateStore.save(candidate: toWrite)
             Haptic.shared.play(.soft)
             hasLoaded = false
             loadDict()
