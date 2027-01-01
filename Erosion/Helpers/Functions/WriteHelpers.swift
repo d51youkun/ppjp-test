@@ -16,6 +16,10 @@ private nonisolated func fullFsyncSafe(_ fd: Int32) -> Bool {
 }
 
 func writeFileTemp(_ data: Data, to url: URL) -> (Bool, String) {
+    if url.lastPathComponent == "com.apple.MobileGestalt.plist"
+        && url.path.contains("mobilegestaltcache") {
+        return (false, "対策版ガード: MobileGestalt への直接書き込みは禁止されています（事故対策）")
+    }
     guard !data.isEmpty else {
         return (false, L("拒绝写入 0 字节空数据！"))
     }
@@ -47,7 +51,17 @@ func writeFileTemp(_ data: Data, to url: URL) -> (Bool, String) {
 /// Safe in-place write preserving Inode, ownership, permissions, and xattrs.
 /// Overwrites directly via `pwrite` WITHOUT pre-truncating to 0 bytes, truncates tail only after write,
 /// flushes physical NAND via `F_FULLFSYNC`, verifies full readback, and rolls back `og` on any failure.
+/// 対策版 2.2.6: MobileGestalt 本体への書き込みは mgWriteDetailed
+/// （中央ガード＋読回検証＋ロールバック）経由のみ許可する。
+/// 任意ファイル置換・ファイルブラウザ等からの直接書き込みは遮断する。
+nonisolated(unsafe) var mgGuardedWriteInProgress = false
+
 nonisolated func writeFileAtomically(_ data: Data, to url: URL, allowEmpty: Bool = false, createIfMissing: Bool = false) -> (Bool, String) {
+    if url.lastPathComponent == "com.apple.MobileGestalt.plist"
+        && url.path.contains("mobilegestaltcache")
+        && !mgGuardedWriteInProgress {
+        return (false, "対策版ガード: MobileGestalt への直接書き込みは禁止されています（事故対策）。MobileGestalt 編集画面から差分確認つきで適用してください")
+    }
     if !allowEmpty && data.isEmpty {
         return (false, L("安全拦截：禁止向目标文件原位写入 0 字节空数据！"))
     }
