@@ -1,8 +1,8 @@
 //
 //  GestaltPlusRootView.swift
 //  Gestalt+ 2.2.0 — タブ分けで全機能を一本管理
-//  ホーム／Gestalt／ステータスバー／壁紙・外観／ファイル・ツール／
-//  プロファイル・バックアップ／設定・診断
+//  ホーム／Gestalt／カメラ音無効化／ステータスバー／壁紙・外観／
+//  ファイル・ツール／プロファイル・バックアップ／設定・診断（計8タブ）
 //
 
 import SwiftUI
@@ -22,6 +22,9 @@ struct GestaltPlusRootView: View {
             }
             .tabItem { Label("Gestalt", systemImage: "slider.horizontal.3") }
             .tag(1)
+            NavigationStack { CameraShutterMuteView() }
+                .tabItem { Label("カメラ音無効化", systemImage: "camera.fill") }
+                .tag(7)
             NavigationStack {
                 DestinationListView(title: "ステータスバー", destinations: [
                     .statusBar, .lockQuickActions,

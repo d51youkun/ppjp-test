@@ -835,6 +835,109 @@ enum MGShutterExperiment {
     }
 }
 
+/// 実験版 2.2.7 第2段: シャッター音3スロットで効かなかった場合の
+/// 地域偽装プリセット（Nugget 方式）。書くキーは最小限の1件だけ:
+///  - CacheExtra RegionCode（h63QSdBCiT/z0WU6rdQv6Q）: J → LL
+/// RegionInfo（非キャッシュキーで全体再構築リスク）・
+/// RegionInfoFromSysconfig・規制モデル（A3357）・Supervised Mode
+/// には触れない。OFF は RegionCode を純正 J へ戻す。
+/// シャッター音3スロットと同時適用禁止（どちらか一方のみ）。
+/// 希望状態プロファイルへ保存せず、自動再適用もしない。
+enum MGRegionPresetExperiment {
+    static let riskText = "Siri AI が旧 Apple Intelligence 表示に劣化する実例があります。前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり"
+    static let targetCode = "LL"
+
+    struct Prepared {
+        let candidate: NSMutableDictionary
+        let diffs: [MGDiffItem]
+        let changedCount: Int
+    }
+
+    static func factoryCode() -> String? {
+        guard let factory = NSDictionary(contentsOf: MGURL.savedGestaltURL),
+              let extra = factory["CacheExtra"] as? NSDictionary else {
+            return nil
+        }
+        return extra[MGKey.regionCode] as? String
+    }
+
+    static func currentCode(live: NSDictionary) -> String? {
+        (live["CacheExtra"] as? NSDictionary)?[MGKey.regionCode] as? String
+    }
+
+    static func isEnabled(live: NSDictionary) -> Bool? {
+        guard let factory = factoryCode(), let current = currentCode(live: live) else {
+            return nil
+        }
+        if current == targetCode && factory != targetCode { return true }
+        if current == factory { return false }
+        return nil
+    }
+
+    static func diagnosticLines(live: NSDictionary) -> [String] {
+        let extra = live["CacheExtra"] as? NSDictionary
+        func value(_ key: String) -> String {
+            (extra?[key] as? String) ?? "なし"
+        }
+        let shutter = MGShutterExperiment.isEnabled(live: live)
+            .map { $0 ? "ON（目標値）" : "OFF" } ?? "解決不可"
+        return [
+            "RegionCode: 現在=\(value(MGKey.regionCode)) 純正=\(factoryCode() ?? "不明") 目標=\(targetCode)（変更するのはこの1キーだけ）",
+            "RegionInfo: \(value(MGKey.regionInfo))（変更しません）",
+            "RegionInfoFromSysconfig: \(value(MGKey.regionSysconfig))（変更しません）",
+            "RegulatoryModelNumber: \(value(MGKey.regModelNumber))（変更しません）",
+            "シャッター音3スロット: \(shutter)（地域偽装と同時適用禁止）"
+        ]
+    }
+
+    /// 現在の実機状態から RegionCode 1キーだけを変えた候補を作る。
+    /// 想定外差分が1件でもあれば中止理由を返す。
+    static func prepare(live: NSDictionary, enabled: Bool) -> (Prepared?, String?) {
+        guard let factory = factoryCode() else {
+            return (nil, "純正バックアップの RegionCode を読めないため中止しました")
+        }
+        guard factory == "J" else {
+            return (nil, "純正 RegionCode が J ではない（\(factory)）ため、この日本版向け地域偽装プリセットは使えません。純正バックアップが汚染されている場合は純正復元／キャッシュ再構築で戻してください")
+        }
+        guard let current = currentCode(live: live),
+              current == factory || current == targetCode else {
+            return (nil, "現在の RegionCode（\(currentCode(live: live) ?? "なし")）が純正 J でも目標 LL でもないため中止しました。先に純正へ戻してください")
+        }
+        if enabled, MGShutterExperiment.isEnabled(live: live) == true {
+            return (nil, "シャッター音3スロットが ON のため地域偽装と同時適用できません。先にシャッター音単独トグルを OFF にして冷再起動し、どちらか一方だけを試してください")
+        }
+        guard let livePlistData = try? PropertyListSerialization.data(
+                fromPropertyList: live, format: .binary, options: 0),
+              let candidate = (try? PropertyListSerialization.propertyList(
+                from: livePlistData, options: [.mutableContainersAndLeaves],
+                format: nil)) as? NSMutableDictionary,
+              let candidateExtra = candidate["CacheExtra"] as? NSMutableDictionary else {
+            return (nil, "地域偽装の書き込み候補を作れなかったため中止しました")
+        }
+        let after = enabled ? targetCode : factory
+        candidateExtra[MGKey.regionCode] = after
+        guard mgPlistValuesEqual(live["CacheData"], candidate["CacheData"]) else {
+            return (nil, "CacheData の差分が混ざったため中止しました。地域偽装は RegionCode 1キーだけです")
+        }
+        let computed = mgComputeDiff(from: live, to: candidate)
+        let allowedID = "CacheExtra.\(MGKey.regionCode)"
+        if let unexpected = computed.first(where: { $0.id != allowedID }) {
+            return (nil, "RegionCode 以外の差分（\(unexpected.label)）が混ざったため中止しました")
+        }
+        if let guardReason = mgSafetyGuard226(live: live, target: candidate) {
+            return (nil, guardReason)
+        }
+        let diff = MGDiffItem(
+            id: allowedID,
+            label: "RegionCode（地域コード）",
+            keyPath: MGKey.regionCode,
+            beforeText: current,
+            afterText: after)
+        return (Prepared(candidate: candidate, diffs: [diff],
+                         changedCount: current == after ? 0 : 1), nil)
+    }
+}
+
 /// 対策版 2.2.6 の中央ガード（事故対策）。実験版 2.2.7 でも維持し、
 /// 例外はシャッター音3スロットだけに限る。
 /// 2.2.4 の掃除一般化（スロット一括同期＋純正キー除去）が
@@ -916,6 +1019,59 @@ func mgSafetyGuard226(live: NSDictionary, target: NSDictionary) -> String? {
     let targetKeys = Set(target.allKeys.compactMap { $0 as? String })
     if liveKeys != targetKeys {
         return "対策版ガード: トップレベル項目の追加・削除が含まれているため書き込みを中止しました"
+    }
+    // 実験版 2.2.7 第2段: RegionCode 変更は単独・最小キー集合のみ。
+    // 変更する場合は CacheExtra の差分が RegionCode 1件だけ、
+    // CacheData 不変、到達値は LL か純正値だけを許可する
+    // （RegionInfo／RegionInfoFromSysconfig／規制モデル同時変更は中止）。
+    let factoryRegion = factoryExtra[MGKey.regionCode] as? String
+    let liveRegion = (live["CacheExtra"] as? NSDictionary)?[MGKey.regionCode] as? String
+    let targetRegion = (target["CacheExtra"] as? NSDictionary)?[MGKey.regionCode] as? String
+    if liveRegion != targetRegion {
+        guard let factoryRegion, let targetRegion,
+              targetRegion == MGRegionPresetExperiment.targetCode
+                || targetRegion == factoryRegion else {
+            return "対策版ガード: RegionCode の到達値が LL でも純正値でもないため書き込みを中止しました"
+        }
+        guard liveCache == targetCache else {
+            return "対策版ガード: 地域偽装は RegionCode 1キーだけの単独適用です。CacheData の同時変更が含まれているため書き込みを中止しました"
+        }
+        let liveExtraForRegion = live["CacheExtra"] as? NSDictionary ?? NSDictionary()
+        let targetExtraForRegion = target["CacheExtra"] as? NSDictionary ?? NSDictionary()
+        let regionDiffKeys = Set(
+            (liveExtraForRegion.allKeys + targetExtraForRegion.allKeys)
+                .compactMap { $0 as? String }
+                .filter {
+                    !mgPlistValuesEqual(liveExtraForRegion[$0],
+                                        targetExtraForRegion[$0])
+                })
+        guard regionDiffKeys == [MGKey.regionCode] else {
+            return "対策版ガード: 地域偽装は RegionCode 1キーだけの単独適用です。他の CacheExtra 同時変更（\(regionDiffKeys.sorted().joined(separator: ", "))）が含まれているため書き込みを中止しました"
+        }
+    }
+    // シャッター音3スロット ON と地域偽装 LL の同時状態は禁止する
+    // （どちらか一方のみ。片方を OFF／純正へ戻す書き込みは通す）。
+    if let factoryRegion, targetRegion == MGRegionPresetExperiment.targetCode,
+       factoryRegion != MGRegionPresetExperiment.targetCode {
+        guard case .success((let layout, let targetCacheData)) =
+                MGCacheDataCoordinator.shared.resolveValidated(for: target),
+              let factoryShutter = MGShutterExperiment.factoryValues(layout: layout) else {
+            return "対策版ガード: 地域偽装中はシャッター音3スロットが純正値であることを検証できないため書き込みを中止しました"
+        }
+        let shutterValues = MGShutterExperiment.rules.map { rule -> Bool? in
+            guard let slotIdx = layout.featureSlotIndices[rule.key],
+                  layout.validateSingleBooleanSlot(slotIdx, in: targetCacheData) else {
+                return nil
+            }
+            return targetCacheData[slotIdx * 8] == 1
+        }
+        let onValues = MGShutterExperiment.rules.map { Optional($0.target) }
+        let factoryTuple = MGShutterExperiment.rules.map {
+            Optional(factoryShutter[$0.key] ?? false)
+        }
+        if shutterValues == onValues && onValues != factoryTuple {
+            return "対策版ガード: シャッター音3スロットと地域偽装（RegionCode=LL）は同時適用禁止です。どちらか一方だけにしてください"
+        }
     }
     // CacheData は上のシャッター音3スロット例外検証済み分だけ通す。
     for key in liveKeys where key != "CacheExtra" && key != "CacheData" {
