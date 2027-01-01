@@ -1,0 +1,46 @@
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/FileManager/Viewers/ExtraViewers.swift:303:54: warning: main actor-isolated static method 'withClonedDatabase(at:body:)' cannot be called from outside of the actor; this is an error in the Swift 6 language mode
+    |                                                      `- warning: main actor-isolated static method 'withClonedDatabase(at:body:)' cannot be called from outside of the actor; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/FileManager/Viewers/ExtraViewers.swift:334:46: warning: main actor-isolated static method 'withClonedDatabase(at:body:)' cannot be called from outside of the actor; this is an error in the Swift 6 language mode
+    |                                              `- warning: main actor-isolated static method 'withClonedDatabase(at:body:)' cannot be called from outside of the actor; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/FeatureCatalogView.swift:1178:23: error: cannot find 'cacheDataChanged' in scope
+     |                       `- error: cannot find 'cacheDataChanged' in scope
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:737:29: error: cannot use 'return' to transfer control out of 'switch' expression
+     |                             `- error: cannot use 'return' to transfer control out of 'switch' expression
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:739:28: error: cannot find 'enabled' in scope
+     |                            `- error: cannot find 'enabled' in scope
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:861:33: error: cannot use 'return' to transfer control out of 'switch' expression
+     |                                 `- error: cannot use 'return' to transfer control out of 'switch' expression
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:873:55: error: cannot use 'return' to transfer control out of 'switch' expression
+     |                                                       `- error: cannot use 'return' to transfer control out of 'switch' expression
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:865:28: error: cannot find 'enabled' in scope
+     |                            `- error: cannot find 'enabled' in scope
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:938:21: error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+     |                     `- error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:967:21: error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+     |                     `- error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:1037:21: error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+     |                     `- error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:1060:21: error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+     |                     `- error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:1160:129: error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+     |                                                                                                       `- error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:1186:21: error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+     |                     `- error: non-expression branch of 'switch' expression may only end with a 'throw' or 'fallthrough'
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:1163:24: error: cannot find 'enabled' in scope
+     |                        `- error: cannot find 'enabled' in scope
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:1213:25: error: cannot use 'return' to transfer control out of 'switch' expression
+     |                         `- error: cannot use 'return' to transfer control out of 'switch' expression
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:1216:24: error: cannot find 'enabled' in scope
+     |                        `- error: cannot find 'enabled' in scope
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/MobileGestalt/GestaltStore.swift:1237:28: error: cannot find 'enabled' in scope
+     |                            `- error: cannot find 'enabled' in scope
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/GestaltPlusToolsView.swift:133:44: warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+    |                                            `- warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/GestaltPlusToolsView.swift:160:30: warning: reference to captured var 'dupGroups' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+    |                              `- warning: reference to captured var 'dupGroups' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/LaunchAudioView.swift:131:44: warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+    |                                            `- warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/LaunchAudioView.swift:140:48: warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+    |                                                `- warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/LockScreenQuickActionsView.swift:294:44: warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+    |                                            `- warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
