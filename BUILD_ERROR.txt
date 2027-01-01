@@ -1,0 +1,16 @@
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/FileManager/Viewers/ExtraViewers.swift:303:54: warning: main actor-isolated static method 'withClonedDatabase(at:body:)' cannot be called from outside of the actor; this is an error in the Swift 6 language mode
+    |                                                      `- warning: main actor-isolated static method 'withClonedDatabase(at:body:)' cannot be called from outside of the actor; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/FileManager/Viewers/ExtraViewers.swift:334:46: warning: main actor-isolated static method 'withClonedDatabase(at:body:)' cannot be called from outside of the actor; this is an error in the Swift 6 language mode
+    |                                              `- warning: main actor-isolated static method 'withClonedDatabase(at:body:)' cannot be called from outside of the actor; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/GestaltPlusToolsView.swift:133:44: warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+    |                                            `- warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/GestaltPlusToolsView.swift:160:30: warning: reference to captured var 'dupGroups' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+    |                              `- warning: reference to captured var 'dupGroups' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/LaunchAudioView.swift:131:44: warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+    |                                            `- warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/LaunchAudioView.swift:140:48: warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+    |                                                `- warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/Tweaks/Other/LockScreenQuickActionsView.swift:294:44: warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+    |                                            `- warning: instance method 'makeIterator' is unavailable from asynchronous contexts; this is an error in the Swift 6 language mode
+/Users/runner/work/ppjp-test/ppjp-test/Erosion/UI/GestaltPlus/GestaltPlusHomeView.swift:198:17: error: cannot find 'dashboard' in scope
+    |                 `- error: cannot find 'dashboard' in scope
