@@ -160,7 +160,7 @@ struct CameraShutterMuteView: View {
 
     private var riskSection: some View {
         Section {
-            Label("実験版 2.2.8（手元渡しのみ・アプリソース未掲載）",
+            Label("実験版 2.2.9（手元渡しのみ・アプリソース未掲載）",
                   systemImage: "exclamationmark.shield.fill")
                 .foregroundStyle(.red)
                 .font(.headline)
@@ -375,7 +375,7 @@ struct CameraShutterMuteView: View {
             return
         }
         UIPasteboard.general.string =
-            "Gestalt+ カメラ音無効化診断（2.2.8 実験版）\n" +
+            "Gestalt+ カメラ音無効化診断（2.2.9 実験版）\n" +
             MGShutterExperiment.diagnosticLines(live: live).joined(separator: "\n") +
             "\n" +
             MGRegionPresetExperiment.diagnosticLines(live: live).joined(separator: "\n")

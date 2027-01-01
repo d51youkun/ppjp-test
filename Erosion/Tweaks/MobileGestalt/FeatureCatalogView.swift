@@ -1108,18 +1108,14 @@ struct FeatureCatalogView: View {
             }
         }
 
-        // 日本版ガード: 明示選択＋解錠時以外は、地域・規制モデルを
-        // 純正値へ固定し、偽装を候補へ入れない。明示選択時も
-        // 規制モデルだけは常に純正値へ固定する。
+        // 日本版ガード（2.2.9 修正）: 明示選択＋解錠時以外は地域キーを
+        // 一切触らず現在値を保持する。従来は純正値へ固定していたため、
+        // カメラ音第2段で RegionCode=LL 適用済みの状態でセルラー強め等を
+        // 適用すると、候補が LL→J の地域変更＋他キー同時変更になり、
+        // 中央ガードが「地域偽装は単独適用」と誤判定して中止していた。
+        // 候補は現在値基準で対象キーだけ差し替える。規制モデルだけは
+        // 常に純正値へ固定する。
         if isJapanModel {
-            if !explicitRegionSelection {
-                for key in [MGKey.regionCode, MGKey.regionSysconfig] {
-                    if let ogVal = store.originalCacheExtraValue(forKey: key) {
-                        cacheExtra[key] = ogVal
-                    }
-                }
-                cacheExtra.removeObject(forKey: MGKey.regionInfo)
-            }
             if let ogReg = store.originalCacheExtraValue(forKey: MGKey.regModelNumber) {
                 cacheExtra[MGKey.regModelNumber] = ogReg
             }

@@ -120,11 +120,23 @@ enum PendingApply {
         return dict
     }
 
+    /// 一括適用では触らない地域キー（2.2.9）。地域変更はカメラ音
+    /// 無効化タブ／明示選択の単独適用だけ。ステージングが古いと
+    /// RegionCode=LL を J へ戻す差分に見えて他機能適用を止めるため、
+    /// 現在値を保持し未適用にも数えない。
+    static let preservedRegionKeys: Set<String> = [
+        MGKey.regionCode, MGKey.regionInfo,
+        MGKey.regionSysconfig, MGKey.regModelNumber,
+    ]
+
     /// ステージング中の Gestalt 変更差分（実機状態との比較）。
     static func gestaltPendingDiffs() -> [MGDiffItem] {
         let staged = GestaltStore.shared.mgCurrentDict
         guard staged.count > 0, let live = liveDict() else { return [] }
-        return mgComputeDiff(from: live, to: staged)
+        return mgComputeDiff(from: live, to: staged).filter {
+            !preservedRegionKeys.contains(
+                String($0.id.dropFirst("CacheExtra.".count)))
+        }
     }
 
     /// ステージング中の Gestalt 変更をマージ書き込みで適用する。
@@ -153,7 +165,8 @@ enum PendingApply {
         }
         let liveExtra = live["CacheExtra"] as? NSDictionary ?? NSDictionary()
         for key in stagedExtra.allKeys {
-            guard let k = key as? String else { continue }
+            guard let k = key as? String,
+                  !preservedRegionKeys.contains(k) else { continue }
             if liveExtra[k] == nil
                 || !mgPlistValuesEqual(liveExtra[k], stagedExtra[k]) {
                 candidateExtra[k] = stagedExtra[k]

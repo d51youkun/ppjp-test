@@ -1044,7 +1044,9 @@ func mgSafetyGuard226(live: NSDictionary, target: NSDictionary) -> String? {
                                         targetExtraForRegion[$0])
                 })
         guard regionDiffKeys == [MGKey.regionCode] else {
-            return "対策版ガード: 地域偽装は RegionCode 1キーだけの単独適用です。他の CacheExtra 同時変更（\(regionDiffKeys.sorted().joined(separator: ", "))）が含まれているため書き込みを中止しました"
+            let others = regionDiffKeys.subtracting([MGKey.regionCode]).sorted()
+            let head = others.prefix(3).joined(separator: ", ")
+            return "対策版ガード: 地域偽装は RegionCode 1キーだけの単独適用です。他の CacheExtra 同時変更が \(others.count) 件（\(head)\(others.count > 3 ? " …" : "")）含まれているため書き込みを中止しました。詳細は診断コピーで確認してください"
         }
     }
     // シャッター音3スロット ON と地域偽装 LL の同時状態は禁止する
