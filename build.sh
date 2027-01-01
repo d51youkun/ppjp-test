@@ -7,7 +7,7 @@ mkdir -p "build/$APP.app/ja.lproj" Payload
 
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 echo "[*] SDK: $SDK"
-xcrun --sdk iphoneos swiftc -O -whole-module-optimization \
+xcrun --sdk iphoneos swiftc -parse-as-library -O -whole-module-optimization \
   -sdk "$SDK" -target arm64-apple-ios17.0 \
   -framework SwiftUI -framework AVFoundation -framework Photos \
   -framework ImageIO -framework UniformTypeIdentifiers -framework UIKit \
