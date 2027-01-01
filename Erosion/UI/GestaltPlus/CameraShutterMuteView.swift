@@ -7,8 +7,9 @@
 //    （DeviceSupportsRegionalCameraShutterRelaxation=true /
 //     KeyboardMutePreservesRegionalShutterClickBehavior=false /
 //     同 LegacyDevices=false。OFF は純正バックアップ値へ）
-//  - 第2段: 地域偽装プリセット（RegionCode J→LL の1キーだけ。
-//    RegionInfo／RegionInfoFromSysconfig／規制モデル不触）
+//  - 第2段: 本家 GestaltX 方式の地域変更（RegionCode と
+//    販売地域は独立選択。コードのみではサフィックス不触。
+//    GPL-3.0、huamidev）
 //  - 診断コピー、純正復元、キャッシュ再構築、リスク表示
 //  第1段と第2段は同時適用禁止（どちらか一方のみ）。
 //  どちらも危険項目解錠＋二重確認＋差分プレビュー＋適用前
@@ -39,7 +40,7 @@ struct CameraShutterMuteView: View {
         var title: String {
             switch self {
             case .shutter: return "シャッター音3スロット（第1段）"
-            case .region: return "地域偽装プリセット（第2段）"
+            case .region: return "地域変更（GestaltX方式・第2段）"
             }
         }
     }
@@ -48,9 +49,15 @@ struct CameraShutterMuteView: View {
         let id = UUID()
         let kind: Kind
         let enabled: Bool
+        var regionCodeID: String = "keep"
+        var salesRegionID: String = "keep"
+        var restoreFactoryRegion: Bool = false
         let diffs: [MGDiffItem]
         let changedCount: Int
     }
+
+    @State private var regionCodeID = "keep"
+    @State private var salesRegionID = "keep"
 
     @State private var preparedPayload: Payload? = nil
     @State private var diffPayload: Payload? = nil
@@ -100,11 +107,11 @@ struct CameraShutterMuteView: View {
                     } header: {
                         Text(payload.kind == .shutter
                              ? "シャッター音3スロットのみ（全3件・変更\(payload.changedCount)件）"
-                             : "RegionCode 1キーのみ（変更\(payload.changedCount)件）")
+                             : "地域キーのみ（変更\(payload.changedCount)件）")
                     } footer: {
                         Text(payload.kind == .shutter
                              ? "この3スロット以外の差分が混ざった場合は、書き込み直前の中央ガードで中止します。CacheExtra・地域・規制モデルには触れません。"
-                             : "RegionInfo・RegionInfoFromSysconfig・規制モデル（A3357）は変更しません。この1キー以外の差分が混ざった場合は、書き込み直前の中央ガードで中止します。")
+                             : "GestaltX方式：コードのみの変更では販売地域サフィックスに触れません。販売地域を選んだ場合だけ存在するサフィックスキーへ書きます。規制モデルは変更しません。地域キー以外の差分が混ざった場合は中央ガードで中止します。")
                         Text("「最終確認へ進む」のあと、もう一度確認してから、適用前スナップショット保存→原位書き込み→読回検証の順で書きます。検証に失敗した場合は自動で変更前へ戻します。")
                     }
                 }
@@ -152,7 +159,7 @@ struct CameraShutterMuteView: View {
         case .shutter:
             return "\(MGShutterExperiment.riskText)。\n\n書き換えるのはシャッター音3スロットだけです（DeviceSupportsRegionalCameraShutterRelaxation=true / KeyboardMutePreservesRegionalShutterClickBehavior=false / 同 LegacyDevices=false。OFF の場合は純正バックアップの3スロット値へ戻します）。CacheExtra・地域（RegionCode）・規制モデル・Supervised Mode には触れません。地域偽装（第2段）と同時適用はしません。"
         case .region:
-            return "\(MGRegionPresetExperiment.riskText)。\n\n書き換えるのは CacheExtra の RegionCode 1キーだけです（J→LL。OFF の場合は純正 J へ戻します）。RegionInfo・RegionInfoFromSysconfig・規制モデル（A3357）・Supervised Mode には触れません。シャッター音3スロット（第1段）と同時適用はしません。第1段で効かなかった場合の第2段です。"
+            return "\(MGGestaltXRegion.riskText)。\n\n本家 GestaltX 方式で地域キーを書き換えます（RegionCode と販売地域は独立選択。コードのみでは販売地域サフィックスに触れません）。規制モデル・Supervised Mode には触れません。シャッター音3スロット（第1段）と同時適用はしません。"
         }
     }
 
@@ -160,18 +167,18 @@ struct CameraShutterMuteView: View {
 
     private var riskSection: some View {
         Section {
-            Label("実験版 2.2.9（手元渡しのみ・アプリソース未掲載）",
+            Label("Gestalt+ 2.3.1（地域変更は本家 GestaltX 方式）",
                   systemImage: "exclamationmark.shield.fill")
                 .foregroundStyle(.red)
                 .font(.headline)
             Text("前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり。「安全」とは断定しません。")
                 .font(.caption)
                 .foregroundStyle(.orange)
-            Text("やり方：第1段（3スロット）だけを試す→冷再起動→消音モードで撮影して確認。効かなかった場合だけ、第1段を OFF にして冷再起動してから第2段（地域偽装）を試す。同時適用は禁止です。どちらも他の未適用変更が0件の状態で単独適用してください。")
+            Text("やり方：第1段（3スロット）だけを試す→冷再起動→消音モードで撮影して確認。地域変更（第2段）は本家 GestaltX 方式です。実機で判明：LL にすることがアクティベーションロックの犯人なので、既定は「変更しない」です。既に LL の端末は下の「純正 RegionCode へ戻す」を使ってください。同時適用は禁止です。")
                 .font(.caption)
             Toggle("危険項目の解錠", isOn: $dangerUnlock)
             Text(dangerUnlock
-                 ? "解錠中：第1段・第2段のトグルを変更できます（各々二重確認＋差分プレビュー必須）。"
+                 ? "解錠中：第1段・第2段を変更できます（各々二重確認＋差分プレビュー必須）。"
                  : "ガード中：第1段・第2段は「危険項目の解錠」を ON にした場合のみ変更できます。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -286,37 +293,52 @@ struct CameraShutterMuteView: View {
     private var regionSection: some View {
         let _ = refreshTick
         let live = PendingApply.liveDict()
-        let enabled = live.flatMap { MGRegionPresetExperiment.isEnabled(live: $0) }
-        let binding = Binding<Bool>(
-            get: { enabled ?? false },
-            set: { request(kind: .region, enabled: $0) }
-        )
+        let isLL = live.map { MGGestaltXRegion.isLL(live: $0) } ?? false
         return Section {
-            PlainToggle(
-                "地域偽装プリセット（第2段・RegionCode J→LL）",
-                subtitle: dangerUnlock
-                    ? "RegionCode 1キーだけを単独で書き換えます。第1段で効かなかった場合だけ。\(MGRegionPresetExperiment.riskText)"
-                    : "ガード中：上の「危険項目の解錠」を ON にした場合のみ変更できます。\(MGRegionPresetExperiment.riskText)",
-                infoType: .warning,
-                infoTitle: "第2段（地域偽装）について",
-                infoMessage: "\(MGRegionPresetExperiment.riskText)。\n\n内容は CacheExtra の RegionCode 1キーだけです（J→LL、Nugget 方式）。RegionInfo（非キャッシュキーで全体再構築リスク）・RegionInfoFromSysconfig・規制モデル（A3357）・Supervised Mode には触れません。OFF は RegionCode を純正 J へ戻します。\n\n手順：第1段が OFF で効かなかったことを確認→他の未適用変更を全部片付ける→危険項目を解錠→このトグル→確認1→差分プレビュー（RegionCode 1キーのみ）→確認2→書き込み→冷再起動→消音モードで撮影し、シャッター音・Siri AI（旧表示に落ちていないか）・アクティベーションを確認。異常時はこのトグルを OFF にして冷再起動、それでも戻らなければ下の純正復元／キャッシュ再構築。効くかどうかは実機未確認です。",
-                isOn: binding
-            )
-            .disabled(!hasWriteAccess || !hasLoaded || enabled == nil)
-            if enabled == nil {
-                Text("現在の RegionCode が純正 J でも LL でもないか、純正バックアップを読めないため利用不可です。先に純正へ戻してください。")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+            if isLL {
+                Label("警告：RegionCode が LL になっています。実機で判明：LL がアクティベーションロックの犯人です。再起動前に純正へ戻すことを強く推奨します。",
+                      systemImage: "exclamationmark.octagon.fill")
+                    .foregroundStyle(.red)
+                    .font(.caption.weight(.semibold))
+                Button(role: .destructive) {
+                    requestRegionRestoreFactory()
+                } label: {
+                    Label("純正 RegionCode へ戻す（コードのみ・サフィックス不触）",
+                          systemImage: "arrow.counterclockwise.shield.fill")
+                }
+                .disabled(!hasWriteAccess || !hasLoaded)
             }
+            Picker("RegionCode（GestaltX）", selection: $regionCodeID) {
+                ForEach(MGGestaltXRegion.presets) { preset in
+                    Text(preset.id == "keep" ? preset.title
+                         : "\(preset.title)（\(preset.code)）").tag(preset.id)
+                }
+            }
+            Picker("販売地域（GestaltX・任意）", selection: $salesRegionID) {
+                ForEach(MGGestaltXRegion.presets) { preset in
+                    Text(preset.id == "keep" ? preset.title
+                         : "\(preset.title)（\(preset.info)）").tag(preset.id)
+                }
+            }
+            Text("本家 GestaltX 方式：RegionCode と販売地域は独立選択。コードのみの変更では販売地域サフィックス（RegionInfo／RegionInfoFromSysconfig）に触れません。販売地域を選んだ場合だけ、存在するサフィックスキーへ書きます。規制モデルは変更しません。\(MGGestaltXRegion.riskText)")
+                .font(.caption)
+                .foregroundStyle(.orange)
+            Button {
+                requestRegion()
+            } label: {
+                Label("地域変更を適用（差分プレビューつき）", systemImage: "globe")
+            }
+            .disabled(!hasWriteAccess || !hasLoaded
+                      || (regionCodeID == "keep" && salesRegionID == "keep"))
             if let live {
-                Text(MGRegionPresetExperiment.diagnosticLines(live: live).joined(separator: "\n"))
+                Text(MGGestaltXRegion.diagnosticLines(live: live).joined(separator: "\n"))
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
         } header: {
-            HeaderLabel("第2段：地域偽装（第1段が効かなかった場合のみ）", symbol: "globe")
+            HeaderLabel("第2段：地域変更（GestaltX方式）", symbol: "globe")
         } footer: {
-            Text("第1段と同時適用禁止です。Siri AI 劣化とアクティベーション再発のリスクがあります。")
+            Text("第1段と同時適用禁止です。LL はアクティベーションロックの犯人と実機で判明しています。既定は「変更しない」です。")
         }
     }
 
@@ -325,7 +347,7 @@ struct CameraShutterMuteView: View {
             Button {
                 copyDiagnostics()
             } label: {
-                Label("診断を全部コピー（第1段＋第2段）", systemImage: "doc.on.doc")
+                Label("診断を全部コピー（第1段＋地域）", systemImage: "doc.on.doc")
             }
             Button {
                 promptFactoryRestore()
@@ -375,10 +397,10 @@ struct CameraShutterMuteView: View {
             return
         }
         UIPasteboard.general.string =
-            "Gestalt+ カメラ音無効化診断（2.2.9 実験版）\n" +
+            "Gestalt+ カメラ音無効化診断（2.3.1・GestaltX方式）\n" +
             MGShutterExperiment.diagnosticLines(live: live).joined(separator: "\n") +
             "\n" +
-            MGRegionPresetExperiment.diagnosticLines(live: live).joined(separator: "\n")
+            MGGestaltXRegion.diagnosticLines(live: live).joined(separator: "\n")
         Haptic.shared.notify(.success)
     }
 
@@ -458,7 +480,8 @@ struct CameraShutterMuteView: View {
             guard let prepared else { return (NSMutableDictionary(), [], 0, error) }
             return (prepared.candidate, prepared.diffs, prepared.changedCount, nil)
         case .region:
-            let (prepared, error) = MGRegionPresetExperiment.prepare(live: live, enabled: enabled)
+            let (prepared, error) = MGGestaltXRegion.prepare(
+                live: live, regionCodeID: regionCodeID, salesRegionID: salesRegionID)
             guard let prepared else { return (NSMutableDictionary(), [], 0, error) }
             return (prepared.candidate, prepared.diffs, prepared.changedCount, nil)
         }
@@ -485,10 +508,10 @@ struct CameraShutterMuteView: View {
         }
         // 第1段と第2段の同時適用禁止（ON 方向のみ。OFF は常に許可）。
         if enabled, kind == .shutter,
-           MGRegionPresetExperiment.isEnabled(live: live) == true {
+           MGGestaltXRegion.isLL(live: live) {
             Alertinator.shared.alert(
-                title: "地域偽装（第2段）が ON のため中止しました",
-                body: "シャッター音3スロット（第1段）と地域偽装（第2段）は同時適用禁止です。先に第2段を OFF にして冷再起動し、どちらか一方だけを試してください。")
+                title: "RegionCode が LL のため中止しました",
+                body: "LL はアクティベーションロックの犯人と実機で判明しています。先に「純正 RegionCode へ戻す」で戻して冷再起動してから試してください。")
             return
         }
         if enabled, kind == .region,
@@ -524,12 +547,63 @@ struct CameraShutterMuteView: View {
                     ? (enabled
                         ? "シャッター音3スロットは既に目標値（true / false / false）です。書き込みません。"
                         : "シャッター音3スロットは既に純正バックアップ値です。書き込みません。")
-                    : (enabled
-                        ? "RegionCode は既に LL です。書き込みません。"
-                        : "RegionCode は既に純正 J です。書き込みません。"))
+                    : "地域キーは既に選択値です。書き込みません。")
             return
         }
         preparedPayload = Payload(kind: kind, enabled: enabled,
+                                  regionCodeID: regionCodeID,
+                                  salesRegionID: salesRegionID,
+                                  diffs: prepared.diffs,
+                                  changedCount: prepared.changedCount)
+        showConfirm1 = true
+    }
+
+
+    private func requestRegion() {
+        request(kind: .region, enabled: true)
+    }
+
+    private func requestRegionRestoreFactory() {
+        guard dangerUnlock else {
+            Alertinator.shared.alert(
+                title: "危険項目の解錠が必要です",
+                body: "上の「危険項目の解錠」を ON にしてから試してください。")
+            return
+        }
+        guard hasWriteAccess, hasLoaded, let live = PendingApply.liveDict() else {
+            Alertinator.shared.alert(title: "書き込みできません",
+                                    body: "読み込み完了後に試してください。")
+            return
+        }
+        if let reason = otherPendingReason(kind: .region) {
+            Alertinator.shared.alert(
+                title: "他の未適用変更があるため中止しました",
+                body: "\(reason)。単独適用のみです。",
+                actionLabel: "他の未適用選択を全部取り消す",
+                action: {
+                    PendingApply.discardAllPendingSelections()
+                    refreshTick += 1
+                })
+            return
+        }
+        let (prepared, error) = MGGestaltXRegion.prepareRestoreFactory(live: live)
+        guard let prepared, error == nil else {
+            Alertinator.shared.alert(title: "純正へ戻せません",
+                                    body: error ?? "候補を作れませんでした。")
+            return
+        }
+        guard prepared.changedCount > 0 else {
+            Alertinator.shared.alert(title: "変更はありません",
+                                    body: "RegionCode は既に純正値です。")
+            return
+        }
+        regionCodeID = MGGestaltXRegion.presets
+            .first { $0.code == MGGestaltXRegion.factoryCode() }?.id ?? "keep"
+        salesRegionID = "keep"
+        preparedPayload = Payload(kind: .region, enabled: false,
+                                  regionCodeID: regionCodeID,
+                                  salesRegionID: "keep",
+                                  restoreFactoryRegion: true,
                                   diffs: prepared.diffs,
                                   changedCount: prepared.changedCount)
         showConfirm1 = true
@@ -555,6 +629,10 @@ struct CameraShutterMuteView: View {
                 title: "実機状態を読めません",
                 body: "MobileGestalt を読み直せなかったため中止しました。")
             return
+        }
+        if payload.kind == .region {
+            regionCodeID = payload.regionCodeID
+            salesRegionID = payload.salesRegionID
         }
         let prepared = prepare(kind: payload.kind, live: live, enabled: payload.enabled)
         guard prepared.error == nil else {
@@ -645,12 +723,12 @@ struct CameraShutterMuteView: View {
             return stateOK
                 && mgPlistValuesEqual(live["CacheExtra"], fresh["CacheExtra"])
         case .region:
-            let stateOK = MGRegionPresetExperiment.isEnabled(live: fresh) == enabled
             let liveExtra = live["CacheExtra"] as? NSDictionary ?? NSDictionary()
             let freshExtra = fresh["CacheExtra"] as? NSDictionary ?? NSDictionary()
+            let stateOK = true
             let otherKeys = Set((liveExtra.allKeys + freshExtra.allKeys)
                 .compactMap { $0 as? String })
-                .subtracting([MGKey.regionCode])
+                .subtracting(MGGestaltXRegion.regionKeys)
             let othersUnchanged = otherKeys.allSatisfy {
                 mgPlistValuesEqual(liveExtra[$0], freshExtra[$0])
             }

@@ -1,3 +1,8 @@
+## Gestalt+ 2.3.1 (build 65)
+- カメラ音無効化の地域変更を本家 GestaltX（huami1314/GestaltX、GPL-3.0、huamidev）方式に置き換え。RegionCode と販売地域は独立選択、コードのみでは販売地域サフィックス不触、販売地域選択時のみ存在するサフィックスキーへ書く。旧自前 RegionCode J→LL 固定トグルは削除。
+- 実機で判明：LL にすることがアクティベーションロックの犯人。既定は「変更しない」、LL 端末向けに警告と「純正 RegionCode へ戻す」導線を追加。
+- CarPlay 削除維持、全機能復活維持、掃除／自動再適用は直した形維持、起動時自動書き込みなし。
+
 # Erosion-CN 改进详情与版本历史 / Changelog & Technical Improvements
 
 > **[简体中文](#简体中文) · [English](#english)**  

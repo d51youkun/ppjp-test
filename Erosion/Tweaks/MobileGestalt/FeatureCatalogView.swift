@@ -371,7 +371,7 @@ struct FeatureCatalogView: View {
             Label("シャッター音無効化は「カメラ音無効化」タブで",
                   systemImage: "camera.fill")
                 .font(.subheadline.weight(.semibold))
-            Text("第1段（3スロット）・第2段（地域偽装）・診断コピー・純正復元は全部、下の「カメラ音無効化」タブに集約しています。この画面の「適用」や一括適用には含まれません。")
+            Text("第1段（3スロット）・第2段（地域変更・GestaltX方式）・診断コピー・純正復元は全部、下の「カメラ音無効化」タブに集約しています。この画面の「適用」や一括適用には含まれません。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -703,11 +703,11 @@ struct FeatureCatalogView: View {
                     : "RegionCode と販売地域を変更します。規制モデル偽装を伴う場合は Siri AI 劣化の危険があります",
                 infoType: .warning,
                 infoTitle: "地域制限の解除について",
-                infoMessage: "中国版の制限解除を想定した既存機能です。日本版 iPad Pro M5 では、地域や規制モデルを海外版へ偽装すると Siri AI が旧表示に落ちた実例があるため、ここでは有効化を止めています。シャッター音対策の地域偽装（第2段・RegionCode 1キーだけ）は「カメラ音無効化」タブの単独トグルから行ってください。",
+                infoMessage: "中国版の制限解除を想定した既存機能です。日本版 iPad Pro M5 では、地域や規制モデルを海外版へ偽装すると Siri AI が旧表示に落ちた実例があるため、ここでは有効化を止めています。シャッター音対策の地域変更（第2段・本家 GestaltX 方式）は「カメラ音無効化」タブから行ってください。LL はアクティベーションロックの犯人と実機で判明しています。",
                 isOn: store.mgRegionRestrictionsBinding()
             )
             .disabled(isJapanModel || (!dangerUnlock && !store.mgRegionRestrictionsBinding().wrappedValue))
-            Text("地域変更はここでは行いません。シャッター音対策の地域偽装（第2段）は「カメラ音無効化」タブで、RegionCode 1キーだけを単独適用してください（RegionInfo・規制モデル不触、危険項目解錠＋二重確認必須）。")
+            Text("地域変更はここでは行いません。シャッター音対策の地域変更（第2段）は「カメラ音無効化」タブで本家 GestaltX 方式（RegionCode と販売地域は独立選択）で単独適用してください（危険項目解錠＋二重確認必須）。")
                 .font(.caption)
                 .foregroundStyle(.orange)
         }
