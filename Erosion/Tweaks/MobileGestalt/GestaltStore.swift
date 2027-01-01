@@ -723,45 +723,6 @@ final class GestaltStore: ObservableObject {
             set: { _ in
                 // 対策版 2.2.6: スロット書き込み全廃（事故対策）
                 Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
-                return
-                // swiftlint:disable:next unreachable_code
-                switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
-                case .failure(let err):
-                    Alertinator.shared.alert(title: L("动态解析失败，已拒绝修改！"), body: err.localizedDescription)
-                case .success((let layout, var data)):
-                    let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
-                    for key in keys {
-                        guard let slotIdx = layout.featureSlotIndices[key],
-                              layout.validateSingleBooleanSlot(slotIdx, in: data) else {
-                            Alertinator.shared.alert(title: L("当前系统不支持该槽位！"), body: L("未能在当前系统库与缓存中验证槽位 \(key) 的有效性，已拒绝修改。"))
-                            return
-                        }
-                        if enabled {
-                            data[slotIdx * 8] = 1
-                        } else {
-                            let origVal = MGCacheDataCoordinator.shared.originalSlotValue(forKey: key, layout: layout, savedOriginalDict: savedOrig) ?? false
-                            data[slotIdx * 8] = origVal ? 1 : 0
-                        }
-                    }
-
-                    let testDict = NSMutableDictionary(dictionary: self.mgCurrentDict)
-                    if let testExtra = testDict["CacheExtra"] as? NSMutableDictionary {
-                        for key in keys {
-                            testExtra.removeObject(forKey: key)
-                        }
-                    }
-                    testDict["CacheData"] = data
-                    switch layout.validatePlist(testDict) {
-                    case .failure(let err):
-                        Alertinator.shared.alert(title: L("缓存数据校验未通过，已拒绝修改！"), body: err.localizedDescription)
-                    case .success:
-                        self.objectWillChange.send()
-                        for key in keys {
-                            self.cacheExtra.removeObject(forKey: key)
-                        }
-                        self.mgCurrentDict["CacheData"] = data
-                    }
-                }
             }
         )
     }
@@ -845,51 +806,6 @@ final class GestaltStore: ObservableObject {
             set: { _ in
                 // 対策版 2.2.6: スロット書き込み全廃（事故対策）
                 Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
-                return
-                // swiftlint:disable:next unreachable_code
-                switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
-                case .failure(let err):
-                    Alertinator.shared.alert(title: L("动态解析失败，已拒绝修改！"), body: err.localizedDescription)
-                case .success((let layout, var data)):
-                    let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
-                    var touchedKeys: [String] = []
-                    for rule in rules {
-                        guard let slotIdx = layout.featureSlotIndices[rule.key],
-                              layout.validateSingleBooleanSlot(slotIdx, in: data) else {
-                            if rule.required {
-                                Alertinator.shared.alert(title: L("当前系统不支持该实验性槽位！"), body: L("未能在当前系统库与缓存中验证槽位 \(rule.key) 的有效性，已拒绝修改。"))
-                                return
-                            }
-                            continue
-                        }
-                        if enabled {
-                            data[slotIdx * 8] = rule.targetValue ? 1 : 0
-                        } else {
-                            let origVal = MGCacheDataCoordinator.shared.originalSlotValue(forKey: rule.key, layout: layout, savedOriginalDict: savedOrig) ?? (!rule.targetValue)
-                            data[slotIdx * 8] = origVal ? 1 : 0
-                        }
-                        touchedKeys.append(rule.key)
-                    }
-                    guard !touchedKeys.isEmpty else { return }
-
-                    let testDict = NSMutableDictionary(dictionary: self.mgCurrentDict)
-                    if let testExtra = testDict["CacheExtra"] as? NSMutableDictionary {
-                        for key in touchedKeys {
-                            testExtra.removeObject(forKey: key)
-                        }
-                    }
-                    testDict["CacheData"] = data
-                    switch layout.validatePlist(testDict) {
-                    case .failure(let err):
-                        Alertinator.shared.alert(title: L("缓存数据校验未通过，已拒绝修改！"), body: err.localizedDescription)
-                    case .success:
-                        self.objectWillChange.send()
-                        for key in touchedKeys {
-                            self.cacheExtra.removeObject(forKey: key)
-                        }
-                        self.mgCurrentDict["CacheData"] = data
-                    }
-                }
             }
         )
     }
@@ -922,49 +838,10 @@ final class GestaltStore: ObservableObject {
                     )
                     return
                 }
-                let groupKeys = [MGKey.siriHub, MGKey.onDeviceSiri, MGKey.modelPruning]
                 // 対策版 2.2.6: スロットは触らず CacheExtra の掃除だけ行う
                 self.objectWillChange.send()
-                for k in groupKeys {
+                for k in [MGKey.siriHub, MGKey.onDeviceSiri, MGKey.modelPruning] {
                     self.disableBooleanExtraKey(k, enableValue: 1)
-                }
-                return
-                // swiftlint:disable:next unreachable_code
-                switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
-                case .failure:
-                    self.objectWillChange.send()
-                    for k in groupKeys {
-                        self.disableBooleanExtraKey(k, enableValue: 1)
-                    }
-                case .success((let layout, var data)):
-                    let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
-                    for k in groupKeys {
-                        if let slotIdx = layout.featureSlotIndices[k],
-                           layout.validateSingleBooleanSlot(slotIdx, in: data) {
-                            // Never re-enable siriHub on iPhone/iPad even if OriginalGestalt was polluted
-                            let origVal: Bool
-                            if k == MGKey.siriHub {
-                                origVal = false
-                            } else {
-                                origVal = MGCacheDataCoordinator.shared.originalSlotValue(forKey: k, layout: layout, savedOriginalDict: savedOrig) ?? false
-                            }
-                            data[slotIdx * 8] = origVal ? 1 : 0
-                        }
-                    }
-                    let testDict = NSMutableDictionary(dictionary: self.mgCurrentDict)
-                    if let testExtra = testDict["CacheExtra"] as? NSMutableDictionary {
-                        for k in groupKeys {
-                            testExtra.removeObject(forKey: k)
-                        }
-                    }
-                    testDict["CacheData"] = data
-                    if case .success = layout.validatePlist(testDict) {
-                        self.objectWillChange.send()
-                        for k in groupKeys {
-                            self.cacheExtra.removeObject(forKey: k)
-                        }
-                        self.mgCurrentDict["CacheData"] = data
-                    }
                 }
             }
         )
@@ -1027,38 +904,6 @@ final class GestaltStore: ObservableObject {
                 for k in MGKey.advAppIntellKeys {
                     self.disableBooleanExtraKey(k, enableValue: 1)
                 }
-                return
-                // swiftlint:disable:next unreachable_code
-                switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
-                case .failure:
-                    self.objectWillChange.send()
-                    for k in MGKey.advAppIntellKeys {
-                        self.disableBooleanExtraKey(k, enableValue: 1)
-                    }
-                case .success((let layout, var data)):
-                    let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
-                    for k in MGKey.advAppIntellKeys {
-                        if let slotIdx = layout.featureSlotIndices[k],
-                           layout.validateSingleBooleanSlot(slotIdx, in: data) {
-                            let nativeVal = isAdvAISlotNativeTrue(k, layout: layout, savedOrig: savedOrig)
-                            data[slotIdx * 8] = nativeVal ? 1 : 0
-                        }
-                    }
-                    let testDict = NSMutableDictionary(dictionary: self.mgCurrentDict)
-                    if let testExtra = testDict["CacheExtra"] as? NSMutableDictionary {
-                        for k in MGKey.advAppIntellKeys {
-                            testExtra.removeObject(forKey: k)
-                        }
-                    }
-                    testDict["CacheData"] = data
-                    if case .success = layout.validatePlist(testDict) {
-                        self.objectWillChange.send()
-                        for k in MGKey.advAppIntellKeys {
-                            self.cacheExtra.removeObject(forKey: k)
-                        }
-                        self.mgCurrentDict["CacheData"] = data
-                    }
-                }
             }
         )
     }
@@ -1066,66 +911,6 @@ final class GestaltStore: ObservableObject {
     func applyAppleIntelligenceOneClickFix() {
         // 対策版 2.2.6: 地域変更＋スロット書き込みを含むため全廃（事故対策）
         Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "この一括修正は地域変更と CacheData スロット書き込みを含むため、アクティベーション不能事故の対策として無効化されています。")
-        return
-        // swiftlint:disable:next unreachable_code
-        self.objectWillChange.send()
-        // 1. Apply user's selected region unlock mode (defaults to full US LL + LL/A + Axxxx; respects LL-only mode if selected)
-        self.applyRegionUnlock(mode: self.currentRegionUnlockMode)
-        // 2. Clear conflicting InternalInstall / InternalBuild / SiriHub / non-native AdvAI CacheExtra flags
-        self.mgPullKeys([MGKey.intInstall, MGKey.intBuild, MGKey.siriHub] + MGKey.advAppIntellKeys)
-        // 3. Unlock Mainland China green-tea / not-green-tea slots if originally restricted, and heal accidental SiriHub / AdvAI toggles
-        if case .success((let layout, var data)) = MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
-            let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
-            let origFlags = MGCacheDataCoordinator.shared.originalFlags(for: layout, savedOriginalDict: savedOrig)
-            let ogRegion = (self.originalCacheExtraValue(forKey: MGKey.regionCode) as? String) ?? ""
-            if ogRegion == "CH" || ogRegion == "ZA" || origFlags?.greenTea == true || data[layout.greenTeaOffset] == 1 {
-                data[layout.greenTeaOffset] = 0
-                data[layout.notGreenTeaOffset] = 1
-            }
-            if let siriHubSlot = layout.featureSlotIndices[MGKey.siriHub],
-               layout.validateSingleBooleanSlot(siriHubSlot, in: data),
-               data[siriHubSlot * 8] == 1 {
-                let origSiriHub = MGCacheDataCoordinator.shared.originalSlotValue(forKey: MGKey.siriHub, layout: layout, savedOriginalDict: savedOrig) ?? false
-                if !origSiriHub {
-                    data[siriHubSlot * 8] = 0
-                    for k in [MGKey.onDeviceSiri, MGKey.modelPruning] {
-                        if let idx = layout.featureSlotIndices[k], layout.validateSingleBooleanSlot(idx, in: data) {
-                            let origV = MGCacheDataCoordinator.shared.originalSlotValue(forKey: k, layout: layout, savedOriginalDict: savedOrig) ?? false
-                            data[idx * 8] = origV ? 1 : 0
-                        }
-                    }
-                }
-            }
-            // Heal non-native Personal Translator / Audio Intelligence slots while preserving native Audio Intelligence (1) on iPhone 18 Pro series
-            if !isAdvAppleIntellHD() {
-                for key in MGKey.advAppIntellKeys {
-                    if let slotIdx = layout.featureSlotIndices[key],
-                       layout.validateSingleBooleanSlot(slotIdx, in: data) {
-                        let nativeVal = isAdvAISlotNativeTrue(key, layout: layout, savedOrig: savedOrig)
-                        data[slotIdx * 8] = nativeVal ? 1 : 0
-                    }
-                    self.cacheExtra.removeObject(forKey: key)
-                }
-            }
-            // 4. For non-native AI hardware, enable AI keys in both CacheExtra & CacheData slots
-            if !isAppleIntellHD() {
-                for key in MGKey.appIntellAllKeys {
-                    self.cacheExtra[key] = 1
-                    if let slotIdx = layout.featureSlotIndices[key], layout.validateSingleBooleanSlot(slotIdx, in: data) {
-                        data[slotIdx * 8] = 1
-                    }
-                }
-            }
-            let testDict = NSMutableDictionary(dictionary: self.mgCurrentDict)
-            testDict["CacheData"] = data
-            if case .success = layout.validatePlist(testDict) {
-                self.mgCurrentDict["CacheData"] = data
-            }
-        } else if !isAppleIntellHD() {
-            for key in MGKey.appIntellAllKeys {
-                self.cacheExtra[key] = 1
-            }
-        }
     }
 
     func isAdvAppleIntellStagedOrActive() -> Bool {
@@ -1152,39 +937,6 @@ final class GestaltStore: ObservableObject {
             set: { _ in
                 // 対策版 2.2.6: スロット書き込み全廃（事故対策）
                 Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
-                return
-                // swiftlint:disable:next unreachable_code
-                switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
-                case .failure(let err):
-                    print(L("[!] (mg-cache) 拒绝修改 green-tea：\(err.localizedDescription)"))
-                    Alertinator.shared.alert(title: L("动态解析失败，已拒绝修改！"), body: err.localizedDescription)
-                case .success((let layout, var data)):
-                    let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
-                    if enabled {
-                        data[layout.greenTeaOffset] = 0
-                        data[layout.notGreenTeaOffset] = 1
-                    } else {
-                        if let orig = MGCacheDataCoordinator.shared.originalFlags(for: layout, savedOriginalDict: savedOrig),
-                           !(orig.greenTea == false && orig.notGreenTea == true) {
-                            data[layout.greenTeaOffset] = orig.greenTea ? 1 : 0
-                            data[layout.notGreenTeaOffset] = orig.notGreenTea ? 1 : 0
-                        } else {
-                            data[layout.greenTeaOffset] = 1
-                            data[layout.notGreenTeaOffset] = 0
-                        }
-                    }
-
-                    let testDict = NSMutableDictionary(dictionary: self.mgCurrentDict)
-                    testDict["CacheData"] = data
-                    switch layout.validatePlist(testDict) {
-                    case .failure(let err):
-                        print(L("[!] (mg-cache) 修改后自检未通过，拒绝修改：\(err.localizedDescription)"))
-                        Alertinator.shared.alert(title: L("缓存数据校验未通过，已拒绝修改！"), body: err.localizedDescription)
-                    case .success:
-                        self.objectWillChange.send()
-                        self.mgCurrentDict["CacheData"] = data
-                    }
-                }
             }
         )
     }
@@ -1201,44 +953,6 @@ final class GestaltStore: ObservableObject {
             set: { _ in
                 // 対策版 2.2.6: スロット書き込み全廃（事故対策）
                 Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
-                return
-                // swiftlint:disable:next unreachable_code
-                switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict, checkWapiSlot: true) {
-                case .failure(let err):
-                    print(L("[!] (mg-cache) 拒绝修改 wapi：\(err.localizedDescription)"))
-                    Alertinator.shared.alert(title: L("动态解析失败，已拒绝修改！"), body: err.localizedDescription)
-                case .success((let layout, var data)):
-                    guard let wOff = layout.wapiOffset else {
-                        Alertinator.shared.alert(title: L("动态解析失败，已拒绝修改！"), body: L("当前系统库未能唯一解析 wapi 槽位偏移。"))
-                        return
-                    }
-                    let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
-                    if enabled {
-                        data[wOff] = 0
-                    } else {
-                        if let orig = MGCacheDataCoordinator.shared.originalFlags(for: layout, savedOriginalDict: savedOrig),
-                           let origWapi = orig.wapi,
-                           origWapi == true {
-                            data[wOff] = 1
-                        } else {
-                            data[wOff] = 1
-                        }
-                    }
-
-                    let testDict = NSMutableDictionary(dictionary: self.mgCurrentDict)
-                    testDict["CacheData"] = data
-                    switch layout.validatePlist(testDict, checkWapiSlot: true) {
-                    case .failure(let err):
-                        print(L("[!] (mg-cache) 修改后自检未通过，拒绝修改：\(err.localizedDescription)"))
-                        Alertinator.shared.alert(title: L("缓存数据校验未通过，已拒绝修改！"), body: err.localizedDescription)
-                    case .success:
-                        self.objectWillChange.send()
-                        self.mgCurrentDict["CacheData"] = data
-                        if enabled {
-                            Alertinator.shared.alert(title: L("无线局域网改 Wi-Fi 重要提示"), body: MGMsg.wapiToWifi)
-                        }
-                    }
-                }
             }
         )
     }
