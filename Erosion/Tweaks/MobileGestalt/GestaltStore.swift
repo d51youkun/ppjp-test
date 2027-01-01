@@ -452,31 +452,7 @@ final class GestaltStore: ObservableObject {
                     self.disableBooleanExtraKey(key, enableValue: enableValue)
                 }
             }
-            // Dual-write CacheData slot if this key also has a valid boolean slot in CacheData
-            // (bypasses libMobileGestalt's _MGCacheSetValueForKey tbnz validity short-circuit)
-            if case .success((let layout, var data)) = MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
-                let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
-                var touchedSlot = false
-                for key in keys {
-                    if let slotIdx = layout.featureSlotIndices[key],
-                       layout.validateSingleBooleanSlot(slotIdx, in: data) {
-                        if enabled {
-                            data[slotIdx * 8] = (enableValue != 0) ? 1 : 0
-                        } else {
-                            let origVal = MGCacheDataCoordinator.shared.originalSlotValue(forKey: key, layout: layout, savedOriginalDict: savedOrig) ?? false
-                            data[slotIdx * 8] = origVal ? 1 : 0
-                        }
-                        touchedSlot = true
-                    }
-                }
-                if touchedSlot {
-                    let testDict = NSMutableDictionary(dictionary: self.mgCurrentDict)
-                    testDict["CacheData"] = data
-                    if case .success = layout.validatePlist(testDict) {
-                        self.mgCurrentDict["CacheData"] = data
-                    }
-                }
-            }
+            // 対策版 2.2.6: CacheData スロットへの二重書き込みは全廃（事故対策）。
         })
     }
     
@@ -744,7 +720,11 @@ final class GestaltStore: ObservableObject {
                     return data[slotIdx * 8] == 1
                 }
             },
-            set: { enabled in
+            set: { _ in
+                // 対策版 2.2.6: スロット書き込み全廃（事故対策）
+                Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
+                return
+                // swiftlint:disable:next unreachable_code
                 switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
                 case .failure(let err):
                     Alertinator.shared.alert(title: L("动态解析失败，已拒绝修改！"), body: err.localizedDescription)
@@ -813,20 +793,9 @@ final class GestaltStore: ObservableObject {
     }
 
     func canModifySlotRules(_ rules: [MGSlotRule]) -> Bool {
-        guard !rules.isEmpty,
-              case .success((let layout, let data)) = MGCacheDataCoordinator.shared.resolveValidated(for: mgCurrentDict) else {
-            return false
-        }
-        var matchedCount = 0
-        for rule in rules {
-            if let slotIdx = layout.featureSlotIndices[rule.key],
-               layout.validateSingleBooleanSlot(slotIdx, in: data) {
-                matchedCount += 1
-            } else if rule.required {
-                return false
-            }
-        }
-        return matchedCount > 0
+        // 対策版 2.2.6: CacheData スロット書き込みは事故対策で全廃。
+        // スロット依存機能はすべて利用不可表示にする。
+        return false
     }
 
     func isSlotRulesNativeSatisfied(_ rules: [MGSlotRule]) -> Bool {
@@ -873,7 +842,11 @@ final class GestaltStore: ObservableObject {
                 }
                 return resolvedAny
             },
-            set: { enabled in
+            set: { _ in
+                // 対策版 2.2.6: スロット書き込み全廃（事故対策）
+                Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
+                return
+                // swiftlint:disable:next unreachable_code
                 switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
                 case .failure(let err):
                     Alertinator.shared.alert(title: L("动态解析失败，已拒绝修改！"), body: err.localizedDescription)
@@ -950,6 +923,13 @@ final class GestaltStore: ObservableObject {
                     return
                 }
                 let groupKeys = [MGKey.siriHub, MGKey.onDeviceSiri, MGKey.modelPruning]
+                // 対策版 2.2.6: スロットは触らず CacheExtra の掃除だけ行う
+                self.objectWillChange.send()
+                for k in groupKeys {
+                    self.disableBooleanExtraKey(k, enableValue: 1)
+                }
+                return
+                // swiftlint:disable:next unreachable_code
                 switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
                 case .failure:
                     self.objectWillChange.send()
@@ -1042,6 +1022,13 @@ final class GestaltStore: ObservableObject {
                     )
                     return
                 }
+                // 対策版 2.2.6: スロットは触らず CacheExtra の掃除だけ行う
+                self.objectWillChange.send()
+                for k in MGKey.advAppIntellKeys {
+                    self.disableBooleanExtraKey(k, enableValue: 1)
+                }
+                return
+                // swiftlint:disable:next unreachable_code
                 switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
                 case .failure:
                     self.objectWillChange.send()
@@ -1077,6 +1064,10 @@ final class GestaltStore: ObservableObject {
     }
 
     func applyAppleIntelligenceOneClickFix() {
+        // 対策版 2.2.6: 地域変更＋スロット書き込みを含むため全廃（事故対策）
+        Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "この一括修正は地域変更と CacheData スロット書き込みを含むため、アクティベーション不能事故の対策として無効化されています。")
+        return
+        // swiftlint:disable:next unreachable_code
         self.objectWillChange.send()
         // 1. Apply user's selected region unlock mode (defaults to full US LL + LL/A + Axxxx; respects LL-only mode if selected)
         self.applyRegionUnlock(mode: self.currentRegionUnlockMode)
@@ -1158,7 +1149,11 @@ final class GestaltStore: ObservableObject {
                 }
                 return data[layout.greenTeaOffset] == 0 && data[layout.notGreenTeaOffset] == 1
             },
-            set: { enabled in
+            set: { _ in
+                // 対策版 2.2.6: スロット書き込み全廃（事故対策）
+                Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
+                return
+                // swiftlint:disable:next unreachable_code
                 switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
                 case .failure(let err):
                     print(L("[!] (mg-cache) 拒绝修改 green-tea：\(err.localizedDescription)"))
@@ -1203,7 +1198,11 @@ final class GestaltStore: ObservableObject {
                 }
                 return data[wOff] == 0
             },
-            set: { enabled in
+            set: { _ in
+                // 対策版 2.2.6: スロット書き込み全廃（事故対策）
+                Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
+                return
+                // swiftlint:disable:next unreachable_code
                 switch MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict, checkWapiSlot: true) {
                 case .failure(let err):
                     print(L("[!] (mg-cache) 拒绝修改 wapi：\(err.localizedDescription)"))
