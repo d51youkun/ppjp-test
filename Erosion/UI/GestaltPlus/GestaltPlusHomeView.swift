@@ -160,6 +160,12 @@ struct GestaltPlusHomeView: View {
     @State private var pendingCount = 0
     @State private var pendingBatchDiff: [String]? = nil
     @State private var batchNote = ""
+    @State private var revertedLines: [String] = []
+    @State private var sweepKeys: [String] = []
+    @AppStorage(DesiredStateStore.autoDetectKey) private var autoDetect = false
+    @State private var desiredNote = ""
+    @State private var showReapplyConfirm = false
+    @State private var showSweepConfirm = false
 
     private var filtered: [GestaltPlusDestination] {
         let all = GestaltPlusDestination.allCases
@@ -180,14 +186,14 @@ struct GestaltPlusHomeView: View {
     var body: some View {
         List {
             Section {
-                Label("実験版 2.2.9（2.2.6 対策版＋シャッター音単独実験）", systemImage: "exclamationmark.shield.fill")
+                Label("Gestalt+ 2.3.0（全機能復活＋カメラ音タブ）", systemImage: "exclamationmark.shield.fill")
                     .foregroundStyle(.red)
                     .font(.headline)
                 Text("2.2.4／2.2.5 で、実機がアクティベーションロック画面へ飛ばされ、リカバリーモードでの強制復元が必要になる重大事故が起きました。原因最有力は、書き込み直前の「掃除」（スロット一括同期＋純正キー除去）と、開いただけで全体を書き戻す自動再適用です。")
                     .font(.caption)
-                Text("対策版で無効化したもの：①掃除（スロット一括同期・純正キー除去）全廃 ②希望状態・再適用・戻り検出・永続化を全廃（旧希望状態データは起動時に破棄、開いただけでは何も書き込みません）③全体書き戻し（CacheData 全体置換）全廃 ④CacheData スロットへの書き込みは原則全廃（CarPlay 強め2・セルラー強めのスロット分などは利用不可）。例外は実験版 2.2.9 の「カメラ音無効化」タブだけで、第1段シャッター音3スロットと第2段地域偽装（RegionCode 1キー、同時適用禁止）を、危険項目解錠＋二重確認＋差分プレビューを経た単独適用のみ許可します ⑤想定外の差分（シャッター音以外のスロット変更・純正キー削除・危険キー追加等）があれば書き込み中止。")
+                Text("2.3.0で全機能を復活しました（スロット系・セルラー強めのスロット分等）。掃除は「自分が追加した平文キーだけをプレビュー後に除去」に直し、純正キーは消しません。自動再適用は既定OFFで、ONでも開いた時に戻りを検出して知らせるだけ（書き込みは確認後）。希望状態は差分キーだけ保存します。起動直後に勝手に適用しません。CarPlayは標準だけ残し、強め・強め2は削除しました。")
                     .font(.caption)
-                Text("シャッター音実験はアプリソースには載せていない手元渡しの実験版です。前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり。「安全」とは断定しません。適用は自己責任で、必ず事前にバックアップを取ってください。")
+                Text("シャッター音は「カメラ音無効化」タブで第1段3スロット／第2段地域偽装（RegionCode 1キー）を単独適用します。前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり。「安全」とは断定しません。適用は自己責任で、必ず事前にバックアップを取ってください。")
                     .font(.caption)
                     .foregroundStyle(.orange)
             } header: {
@@ -239,7 +245,60 @@ struct GestaltPlusHomeView: View {
             } header: {
                 Text("一括適用")
             } footer: {
-                Text("各タブでトグルや選択を変更すると未適用の変更として溜まります。ここから1回で全部適用できます（差分プレビュー→確認→マージ書き込み）。希望状態への保存・再適用・戻り検出は削除しました。個別画面の即時適用ボタンも残っています。")
+                Text("各タブでトグルや選択を変更すると未適用の変更として溜まります。ここから1回で全部適用できます（差分プレビュー→確認→マージ書き込み）。個別画面の即時適用ボタンも残っています。")
+            }
+
+            Section {
+                Toggle("自動再適用の検出（既定OFF）", isOn: $autoDetect)
+                Text("ONでも開いた時に戻りを検出して知らせるだけです。書き込みは下のボタンで確認してから行います。起動直後に勝手に適用しません。")
+                    .font(.caption).foregroundStyle(.secondary)
+                if revertedLines.isEmpty {
+                    Label("戻っている項目はありません", systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary).font(.subheadline)
+                } else {
+                    Label("戻っている項目が \(revertedLines.count) 件あります", systemImage: "arrow.uturn.backward.circle.fill")
+                        .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
+                    ForEach(revertedLines.prefix(20), id: \.self) { line in
+                        Text(line).font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
+                    }
+                    Button {
+                        showReapplyConfirm = true
+                    } label: {
+                        Label("差分だけ再適用（確認つき）", systemImage: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Button(role: .destructive) {
+                    DesiredStateStore.clear()
+                    refreshDesired()
+                    desiredNote = "希望状態（差分キー）を消しました"
+                } label: {
+                    Label("希望状態を消す", systemImage: "trash")
+                }
+                Divider()
+                if sweepKeys.isEmpty {
+                    Label("掃除対象の平文キーはありません", systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary).font(.subheadline)
+                } else {
+                    Label("掃除対象の平文キーが \(sweepKeys.count) 件あります", systemImage: "sparkles")
+                        .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
+                    ForEach(sweepKeys, id: \.self) { key in
+                        Text("・\(key)").font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
+                    }
+                    Button {
+                        showSweepConfirm = true
+                    } label: {
+                        Label("平文キーだけ掃除（プレビュー確認つき）", systemImage: "sparkles")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Text("掃除は自分が追加した平文キーだけを除去します。純正キーは絶対消しません。スロット一括同期はしません。")
+                    .font(.caption).foregroundStyle(.secondary)
+                if !desiredNote.isEmpty {
+                    Text(desiredNote).font(.caption).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("希望状態・再適用・掃除")
             }
 
             Section {
@@ -293,7 +352,20 @@ struct GestaltPlusHomeView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onAppear {
             pendingCount = PendingApply.pendingCount()
+            refreshDesired()
             // 起動時は読み取り専用。開いただけでは何も書き込まない。
+        }
+        .alert("差分だけ再適用しますか？", isPresented: $showReapplyConfirm) {
+            Button("キャンセル", role: .cancel) {}
+            Button("再適用する") { performReapply() }
+        } message: {
+            Text(revertedLines.prefix(20).joined(separator: "\n"))
+        }
+        .alert("平文キーだけ掃除しますか？", isPresented: $showSweepConfirm) {
+            Button("キャンセル", role: .cancel) {}
+            Button("掃除する", role: .destructive) { performSweep() }
+        } message: {
+            Text("除去する平文キー:\n" + sweepKeys.joined(separator: "\n") + "\n純正キーは消しません。")
         }
         .alert("全部まとめて適用しますか？", isPresented: Binding(
             get: { pendingBatchDiff != nil },
@@ -309,6 +381,52 @@ struct GestaltPlusHomeView: View {
     }
 
     // MARK: - 一括適用（2.2.0）
+
+    private func refreshDesired() {
+        guard let live = PendingApply.liveDict() else {
+            revertedLines = []; sweepKeys = []; return
+        }
+        revertedLines = DesiredStateStore.revertedLines(live: live)
+        sweepKeys = DesiredStateStore.sweepTargets(live: live)
+    }
+
+    private func performReapply() {
+        guard let live = PendingApply.liveDict(),
+              let candidate = DesiredStateStore.candidate(live: live),
+              let data = try? PropertyListSerialization.data(
+                fromPropertyList: candidate, format: .binary, options: 0) else {
+            desiredNote = "再適用候補を作れませんでした"; return
+        }
+        Task {
+            _ = await wq.grantAccessAsync(
+                path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+            let res = mgWriteDetailed(data)
+            await MainActor.run {
+                desiredNote = res.0 ? "差分だけ再適用しました（反映には Respring／冷再起動が必要です）"
+                    : "再適用失敗: \(res.1)"
+                refreshDesired()
+                pendingCount = PendingApply.pendingCount()
+            }
+        }
+    }
+
+    private func performSweep() {
+        guard let live = PendingApply.liveDict(),
+              let candidate = DesiredStateStore.sweepCandidate(live: live),
+              let data = try? PropertyListSerialization.data(
+                fromPropertyList: candidate, format: .binary, options: 0) else {
+            desiredNote = "掃除候補を作れませんでした"; return
+        }
+        Task {
+            _ = await wq.grantAccessAsync(
+                path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+            let res = mgWriteDetailed(data)
+            await MainActor.run {
+                desiredNote = res.0 ? "平文キーだけ掃除しました" : "掃除失敗: \(res.1)"
+                refreshDesired()
+            }
+        }
+    }
 
     private func prepareBatchApply() {
         let lines = PendingApply.pendingSummaryLines()

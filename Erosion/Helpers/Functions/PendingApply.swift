@@ -147,9 +147,8 @@ enum PendingApply {
         }
         let diffs = mgComputeDiff(from: live, to: staged)
         guard !diffs.isEmpty else { return (true, "Gestalt 変更なし") }
-        // 対策版 2.2.6: 差分キーだけを現在の実機状態へ反映する。
-        // CacheData（スロット）は一切触らない。ステージング側で
-        // CacheData が変わっていたら中止する。
+        // 2.3.0: 差分キー＋スロット差分だけを現在の実機状態へ反映する。
+        // 候補は現在値基準。既存 RegionCode=LL は保持する。
         guard let liveData = try? PropertyListSerialization.data(
                 fromPropertyList: live, format: .binary, options: 0),
               let candidate = (try? PropertyListSerialization.propertyList(
@@ -161,7 +160,7 @@ enum PendingApply {
         }
         if let stagedCache = staged["CacheData"] as? Data,
            stagedCache != (live["CacheData"] as? Data) {
-            return (false, "対策版ガード: CacheData（スロット）の変更が含まれているため中止しました。スロット系機能は事故対策で無効化されています。再読み込みしてください")
+            candidate["CacheData"] = stagedCache
         }
         let liveExtra = live["CacheExtra"] as? NSDictionary ?? NSDictionary()
         for key in stagedExtra.allKeys {

@@ -472,7 +472,7 @@ struct FeatureCatalogView: View {
             "睡眠時無呼吸の通知",
             subtitle: canModify
                 ? "Apple Watch／iPhone のヘルス前提です。iPad 単体では実効性が無い場合があります"
-                : "利用不可（事故対策で無効化：CacheData スロット書き込み全廃）",
+                : "利用不可（この端末ではスロットを解決できません）",
             isOn: store.mgSlotRulesBinding(rules)
         )
         .disabled(!canModify)
@@ -578,7 +578,7 @@ struct FeatureCatalogView: View {
     }
 
     private var cellularStrongBinding: Binding<Bool> {
-        // 対策版 2.2.6: CacheExtra 分のみ。スロット分は事故対策で無効化。
+        // 2.3.0: CacheExtra＋解決できるスロットの両方へ書く（ステージング）。
         let keys = cellularStrongKeys.map(\.key)
         let extraBinding = carPlayCacheExtraBinding(keys: keys)
         return Binding(
@@ -586,6 +586,21 @@ struct FeatureCatalogView: View {
             set: { enabled in
                 extraBinding.wrappedValue = enabled
                 spoofProductType = enabled ? cellularProductType : ogProductType
+                var values: [String: Bool] = [:]
+                for key in keys { values[key] = enabled }
+                if case .success((let layout, _)) = MGCacheDataCoordinator.shared.resolveValidated(for: store.mgCurrentDict) {
+                    let resolvable = values.filter { layout.featureSlotIndices[$0.key] != nil }
+                    if !resolvable.isEmpty {
+                        let snapshot = NSMutableDictionary(dictionary: store.cacheExtra)
+                        if store.stageSlotValues(resolvable) {
+                            for key in keys {
+                                if let v = snapshot[key] { store.cacheExtra[key] = v }
+                                else { store.cacheExtra.removeObject(forKey: key) }
+                            }
+                            store.cacheExtra[MGKey.prodType] = spoofProductType
+                        }
+                    }
+                }
             }
         )
     }
@@ -626,7 +641,7 @@ struct FeatureCatalogView: View {
             PlainToggle(
                 "セルラー完全偽装・強め（実験・実機確認済み：モバイル通信項目が出現）",
                 subtitle: dangerUnlock
-                    ? "実機確認済み（2026-12-31）：iPad Pro M5（Wi-Fi モデル）で強めを適用したら、設定に「モバイル通信」と機内モードが出現し、モバイルデータ通信ページと eSIM 追加の QR コード画面まで開けました。ステータスバー右上にセルラー電波アイコンも出ます。ただし QR 自体は空白で、実際の eSIM 追加・通信はできません（モデム／eSIM の実体が無く、EID 等の実在判定を通らないため）。手順：危険項目を解錠→強め ON→差分確認→適用。内容：\(cellularProductType) への偽装と Telephony／CellularData／HasBaseband／APN／CellBroadcast／4G／テザリング等の能力キー一式（16キー）を CacheExtra にだけ書きます（対策版 2.2.6 でスロット分は事故対策のため無効化しました。そのためモバイル通信項目が出るかどうかは未確定です）。警告：Face ID／Wi-Fi／Siri AI が壊れる場合があります。地域・規制モデルには触れません。OFF→適用で純正へ戻ります。なお 2.1.0 時点では「何も変わらなかった」報告があり、適用経路・再起動条件・マージ不具合等で効いていなかった可能性があります。5G+ 表示はステータスバー編集の通信表示と組み合わせてください（セルラー強め適用済みが前提の手順をステータスバー編集に用意しています）"
+                    ? "実機確認済み（2026-12-31）：iPad Pro M5（Wi-Fi モデル）で強めを適用したら、設定に「モバイル通信」と機内モードが出現し、モバイルデータ通信ページと eSIM 追加の QR コード画面まで開けました。ステータスバー右上にセルラー電波アイコンも出ます。ただし QR 自体は空白で、実際の eSIM 追加・通信はできません（モデム／eSIM の実体が無く、EID 等の実在判定を通らないため）。手順：危険項目を解錠→強め ON→差分確認→適用。内容：\(cellularProductType) への偽装と Telephony／CellularData／HasBaseband／APN／CellBroadcast／4G／テザリング等の能力キー一式（16キー）を CacheExtra と解決できるスロットの両方へ書きます。警告：Face ID／Wi-Fi／Siri AI が壊れる場合があります。地域・規制モデルには触れません。OFF→適用で純正へ戻ります。なお 2.1.0 時点では「何も変わらなかった」報告があり、適用経路・再起動条件・マージ不具合等で効いていなかった可能性があります。5G+ 表示はステータスバー編集の通信表示と組み合わせてください（セルラー強め適用済みが前提の手順をステータスバー編集に用意しています）"
                     : "ガード中：下の「危険項目の解錠」を ON にした場合のみ変更できます",
                 isOn: cellularStrongBinding
             )
@@ -643,7 +658,7 @@ struct FeatureCatalogView: View {
                 Label("セルラー偽装 診断をコピー", systemImage: "doc.on.doc")
                     .font(.caption)
             }
-            Text("実機結果（2026-12-31）：強め適用で「モバイル通信」項目・機内モード・eSIM 追加 QR 画面が出現（QR は空白で eSIM 追加・通信は不可）。対策版ではスロット分を書かないため、同じ結果になるかは未確定です。異常時は強め OFF→適用（またはワンタップ復元）。適用は自己責任、バックアップ必須です")
+            Text("実機結果（2026-12-31）：強め適用で「モバイル通信」項目・機内モード・eSIM 追加 QR 画面が出現（QR は空白で eSIM 追加・通信は不可）。異常時は強め OFF→適用（またはワンタップ復元）。適用は自己責任、バックアップ必須です")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -667,22 +682,6 @@ struct FeatureCatalogView: View {
         [MGKey.stark, MGKey.carPlay2, MGKey.carIntegration]
     }
 
-    /// 強め2で追加する前提候補キー（名前, ハッシュ, 根拠）。
-    /// 全て公開 gestalt_query 一覧にある実在キー。
-    private var carPlayStrong2Keys: [(name: String, key: String, reason: String)] {
-        [
-            ("TelephonyCapability", MGKey.telephony, "電話能力。CarPlay は iPhone 前提で、設定ページが telephony 判定で空を返す可能性"),
-            ("CellularTelephonyCapability", MGKey.cellularTelephony, "セルラー電話能力（TelephonyCapability と同義とされる）"),
-            ("SystemTelephonyOfAnyKindCapability", MGKey.systemTelephonyAnyKind, "何らかの電話機能を持つかという粗い判定"),
-            ("DeviceSupportsTelephonyOverUSB", MGKey.telephonyOverUSB, "有線 CarPlay の通話経路（USB テレフォニー）"),
-            ("DeviceSupportsDoNotDisturbWhileDriving", MGKey.doNotDisturbWhileDriving, "運転中の集中モード。CarPlay 設定内の項目で、前提判定に使われる可能性"),
-            ("AssistantCapability", MGKey.assistantCapability, "Siri 能力。CarPlay は Siri 前提（Apple 公式も Siri オンを要求）"),
-            ("AWDLCapability", MGKey.awdlCapability, "Apple Wireless Direct Link。ワイヤレス CarPlay の発見・接続基盤"),
-            ("AirplayMirroringCapability", MGKey.airplayMirroring, "CarPlay の映像伝送は AirPlay 系プロトコル"),
-            ("CellularDataCapability", MGKey.cellularDataCapability, "セルラーデータ能力（HasBaseband と同義とされる）。モデムは増えない"),
-            ("DeviceSupportsTethering", MGKey.tetheringCapability, "ワイヤレス CarPlay はテザリング類似のネットワーク構成を使う"),
-        ]
-    }
 
     private func carPlayCacheExtraBinding(keys: [String]) -> Binding<Bool> {
         Binding(
@@ -705,18 +704,37 @@ struct FeatureCatalogView: View {
         )
     }
 
-    private var carPlayStrongBinding: Binding<Bool> {
-        carPlayCacheExtraBinding(keys: carPlayCacheExtraKeys)
+    // 2.3.0: CarPlay は標準（Stark＋CarPlay2）だけ。強め・強め2は削除。
+    private var carPlayStandardBinding: Binding<Bool> {
+        let keys = [MGKey.stark, MGKey.carPlay2]
+        let extraBinding = carPlayCacheExtraBinding(keys: keys)
+        return Binding(
+            get: { extraBinding.wrappedValue },
+            set: { enabled in
+                extraBinding.wrappedValue = enabled
+                var values: [String: Bool] = [:]
+                for key in keys { values[key] = enabled }
+                if case .success((let layout, _)) = MGCacheDataCoordinator.shared.resolveValidated(for: store.mgCurrentDict) {
+                    let resolvable = values.filter { layout.featureSlotIndices[$0.key] != nil }
+                    if !resolvable.isEmpty {
+                        let snapshot = NSMutableDictionary(dictionary: store.cacheExtra)
+                        if store.stageSlotValues(resolvable) {
+                            for key in keys {
+                                if let v = snapshot[key] { store.cacheExtra[key] = v }
+                                else { store.cacheExtra.removeObject(forKey: key) }
+                            }
+                        }
+                    }
+                }
+            }
+        )
     }
-
-    // 対策版 2.2.6: CarPlay 強め2 の binding は削除（事故対策で利用不可）。
 
     private func carPlayDiagnosticLines() -> [String] {
         var lines: [String] = []
         let names = [(MGKey.stark, "StarkCapability"),
                      (MGKey.carPlay2, "DeviceSupportsCarPlay2"),
                      (MGKey.carIntegration, "DeviceSupportsCarIntegration")]
-            + carPlayStrong2Keys.map { ($0.key, $0.name) }
         for (key, name) in names {
             let extra = (store.cacheExtra[key] as? NSNumber)?.boolValue
             let og = (store.originalCacheExtraValue(forKey: key) as? NSNumber)?.boolValue
@@ -747,25 +765,12 @@ struct FeatureCatalogView: View {
 
     private var carPlayRow: some View {
         // 対策版 2.2.6: 標準は CacheExtra 明示キー（Stark＋CarPlay2）のみ。
-        // スロット書き込みと強め2は事故対策で無効化。
         return VStack(alignment: .leading, spacing: 8) {
             PlainToggle(
                 "CarPlay の強制有効化・標準（実験）",
-                subtitle: "StarkCapability と DeviceSupportsCarPlay2 を CacheExtra にだけ書きます（対策版 2.2.6 でスロット書き込みは全廃）。2.0.2 実機では標準＋強めで設定→一般に CarPlay 項目が出現しました（ページは空白）。CacheExtra のみで同じ結果になるかは未確定です",
-                isOn: carPlayCacheExtraBinding(keys: [MGKey.stark, MGKey.carPlay2])
+                subtitle: "StarkCapability と DeviceSupportsCarPlay2 を CacheExtra と解決できるスロットへ書きます。実機では標準で設定→一般に CarPlay 項目が出現しました（ページは空白／pluginDoesNotExist）。強め・強め2は削除しました",
+                isOn: carPlayStandardBinding
             )
-            PlainToggle(
-                "CarPlay の強制有効化・強め（実験）",
-                subtitle: "標準に加えて CacheExtra へ StarkCapability／DeviceSupportsCarPlay2／DeviceSupportsCarIntegration の3キーを直接書きます。DeviceSupportsCarIntegration は公開仕様で上書き不可とされていますが、直接書き込みで通るかは未検証です。地域・規制モデルには触れません。OFF で純正値へ戻ります",
-                isOn: carPlayStrongBinding
-            )
-            Label("CarPlay の強制有効化・強め2：利用不可（事故対策で無効化）",
-                  systemImage: "car")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text("強め2（Telephony 系10キー＋スロット両書き）は、スロット書き込みを含むため対策版 2.2.6 で無効化しました。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             ForEach(carPlayDiagnosticLines(), id: \.self) { line in
                 Text(line)
                     .font(.system(.caption2, design: .monospaced))

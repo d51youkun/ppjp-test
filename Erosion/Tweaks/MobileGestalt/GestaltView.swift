@@ -1067,7 +1067,7 @@ struct GestaltView: View {
         } else {
             PlainToggle(
                 title,
-                subtitle: canModify ? subtitle : "利用不可（事故対策で無効化：CacheData スロット書き込み全廃）",
+                subtitle: canModify ? subtitle : "利用不可（この端末ではスロットを解決できません）",
                 infoType: .info,
                 infoTitle: infoTitle,
                 infoMessage: infoMessage,
@@ -1100,7 +1100,7 @@ struct GestaltView: View {
         } else {
             PlainToggle(
                 title,
-                subtitle: canModify ? subtitle : "利用不可（事故対策で無効化：CacheData スロット書き込み全廃）",
+                subtitle: canModify ? subtitle : "利用不可（この端末ではスロットを解決できません）",
                 infoType: .info,
                 infoTitle: infoTitle,
                 infoMessage: infoMessage,

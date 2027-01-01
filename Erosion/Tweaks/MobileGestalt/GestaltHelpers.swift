@@ -963,54 +963,32 @@ func mgSafetyGuard226(live: NSDictionary, target: NSDictionary) -> String? {
     let liveCache = live["CacheData"] as? Data
     let targetCache = target["CacheData"] as? Data
     if liveCache != targetCache {
-        // 実験版 2.2.7 の唯一の例外: シャッター音3スロットだけ。
-        // 他の CacheData 差分・CacheExtra 同時変更・到達値が
-        // 目標一式／純正一式でない場合は従来通り中止する。
+        // 2.3.0: スロット書き込み復活。ただし差分は検証済みスロットの
+        // 値バイト（0/1）だけに限定する。長さ変更・未知オフセット・
+        // 値バイト以外の変更は中止。シャッター音単独適用の制約は
+        // カメラ音タブ側（prepare）で維持する。
         guard let liveCache, let targetCache,
               liveCache.count == targetCache.count else {
-            return "対策版ガード: CacheData の長さが変わる変更が含まれているため書き込みを中止しました"
-        }
-        guard mgPlistValuesEqual(live["CacheExtra"], target["CacheExtra"]) else {
-            return "対策版ガード: シャッター音実験は単独適用のみです。CacheExtra の同時変更が含まれているため書き込みを中止しました"
+            return "ガード: CacheData の長さが変わる変更が含まれているため書き込みを中止しました"
         }
         let layout: MGCacheDataLayout
         switch MGCacheDataCoordinator.shared.resolveValidated(for: live) {
         case .success((let resolvedLayout, _)):
             layout = resolvedLayout
         case .failure(let err):
-            return "対策版ガード: CacheData スロットを解決できないため書き込みを中止しました（\(err.localizedDescription)）"
+            return "ガード: CacheData スロットを解決できないため書き込みを中止しました（\(err.localizedDescription)）"
         }
         guard case .success = layout.validatePlist(target) else {
-            return "対策版ガード: 書き込み候補の CacheData 検証に失敗したため中止しました"
+            return "ガード: 書き込み候補の CacheData 検証に失敗したため中止しました"
         }
-        guard let factoryValues = MGShutterExperiment.factoryValues(layout: layout) else {
-            return "対策版ガード: 純正バックアップのシャッター音3スロットを検証できないため書き込みを中止しました"
-        }
-        var allowedOffsets: [Int: (key: String, slotIdx: Int)] = [:]
-        for rule in MGShutterExperiment.rules {
-            guard let slotIdx = layout.featureSlotIndices[rule.key],
-                  layout.validateSingleBooleanSlot(slotIdx, in: liveCache),
-                  layout.validateSingleBooleanSlot(slotIdx, in: targetCache) else {
-                return "対策版ガード: シャッター音スロット（\(rule.name)）を検証できないため書き込みを中止しました"
-            }
-            allowedOffsets[slotIdx * 8] = (rule.key, slotIdx)
-        }
-        guard allowedOffsets.count == MGShutterExperiment.rules.count else {
-            return "対策版ガード: シャッター音3スロットの解決先が重複しているため書き込みを中止しました"
-        }
+        var allowedOffsets = Set(layout.featureSlotIndices.values.map { $0 * 8 })
+        allowedOffsets.insert(layout.greenTeaOffset)
+        allowedOffsets.insert(layout.notGreenTeaOffset)
+        if let wOff = layout.wapiOffset { allowedOffsets.insert(wOff) }
         for idx in liveCache.indices where liveCache[idx] != targetCache[idx] {
-            guard allowedOffsets[idx] != nil else {
-                return "対策版ガード: シャッター音3スロット以外の CacheData 差分（オフセット 0x\(String(idx, radix: 16, uppercase: true))）が含まれているため書き込みを中止しました。シャッター音以外のスロット書き込みは事故対策で無効化されています"
+            guard allowedOffsets.contains(idx), targetCache[idx] <= 1 else {
+                return "ガード: 検証済みスロット以外の CacheData 差分（オフセット 0x\(String(idx, radix: 16, uppercase: true))）が含まれているため書き込みを中止しました"
             }
-        }
-        let targetValues = MGShutterExperiment.rules.map { rule -> Bool in
-            let slotIdx = layout.featureSlotIndices[rule.key]!
-            return targetCache[slotIdx * 8] == 1
-        }
-        let onValues = MGShutterExperiment.rules.map { $0.target }
-        let factoryTuple = MGShutterExperiment.rules.map { factoryValues[$0.key] ?? false }
-        guard targetValues == onValues || targetValues == factoryTuple else {
-            return "対策版ガード: シャッター音3スロットの到達値が目標一式（true / false / false）でも純正一式でもないため書き込みを中止しました"
         }
     }
     let liveKeys = Set(live.allKeys.compactMap { $0 as? String })
@@ -1049,31 +1027,6 @@ func mgSafetyGuard226(live: NSDictionary, target: NSDictionary) -> String? {
             return "対策版ガード: 地域偽装は RegionCode 1キーだけの単独適用です。他の CacheExtra 同時変更が \(others.count) 件（\(head)\(others.count > 3 ? " …" : "")）含まれているため書き込みを中止しました。詳細は診断コピーで確認してください"
         }
     }
-    // シャッター音3スロット ON と地域偽装 LL の同時状態は禁止する
-    // （どちらか一方のみ。片方を OFF／純正へ戻す書き込みは通す）。
-    if let factoryRegion, targetRegion == MGRegionPresetExperiment.targetCode,
-       factoryRegion != MGRegionPresetExperiment.targetCode {
-        guard case .success((let layout, let targetCacheData)) =
-                MGCacheDataCoordinator.shared.resolveValidated(for: target),
-              let factoryShutter = MGShutterExperiment.factoryValues(layout: layout) else {
-            return "対策版ガード: 地域偽装中はシャッター音3スロットが純正値であることを検証できないため書き込みを中止しました"
-        }
-        let shutterValues = MGShutterExperiment.rules.map { rule -> Bool? in
-            guard let slotIdx = layout.featureSlotIndices[rule.key],
-                  layout.validateSingleBooleanSlot(slotIdx, in: targetCacheData) else {
-                return nil
-            }
-            return targetCacheData[slotIdx * 8] == 1
-        }
-        let onValues = MGShutterExperiment.rules.map { Optional($0.target) }
-        let factoryTuple = MGShutterExperiment.rules.map {
-            Optional(factoryShutter[$0.key] ?? false)
-        }
-        if shutterValues == onValues && onValues != factoryTuple {
-            return "対策版ガード: シャッター音3スロットと地域偽装（RegionCode=LL）は同時適用禁止です。どちらか一方だけにしてください"
-        }
-    }
-    // CacheData は上のシャッター音3スロット例外検証済み分だけ通す。
     for key in liveKeys where key != "CacheExtra" && key != "CacheData" {
         if !mgPlistValuesEqual(live[key], target[key]) {
             return "対策版ガード: CacheExtra 以外の項目（\(key)）の変更が含まれているため書き込みを中止しました"
@@ -1161,6 +1114,9 @@ func mgWriteDetailed(_ dataIn: Data, allowVerifiedFactoryRestore: Bool = false) 
             throw NSError(domain: "Erosion.MGVerify", code: -1, userInfo: [NSLocalizedDescriptionKey: L("磁盘读回数据与预期键值/类型不一致")])
         }
         print("(mg) readback verified (\(readbackBytes.count) bytes)")
+        if let liveDiskDict = try? PropertyListSerialization.propertyList(from: originalBytes, options: [], format: nil) as? NSDictionary {
+            DesiredStateStore.recordDiff(live: liveDiskDict, target: expectedDict)
+        }
         return (true, "succeeded")
     } catch {
         print("(mg) readback verification failed (\(error.localizedDescription))! Rolling back previous bytes...")

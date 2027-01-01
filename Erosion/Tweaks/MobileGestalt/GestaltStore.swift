@@ -452,7 +452,21 @@ final class GestaltStore: ObservableObject {
                     self.disableBooleanExtraKey(key, enableValue: enableValue)
                 }
             }
-            // 対策版 2.2.6: CacheData スロットへの二重書き込みは全廃（事故対策）。
+            // 2.3.0: 解決できるスロットへも二重書き込み（ステージング）。
+            var slotValues: [String: Bool] = [:]
+            for key in keys { slotValues[key] = enabled ? (enableValue == 1) : false }
+            if case .success((let layout, _)) = MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
+                let resolvable = slotValues.filter { layout.featureSlotIndices[$0.key] != nil }
+                if !resolvable.isEmpty {
+                    let extraSnapshot = NSMutableDictionary(dictionary: self.cacheExtra)
+                    if self.stageSlotValues(resolvable) {
+                        for key in keys {
+                            if let v = extraSnapshot[key] { self.cacheExtra[key] = v }
+                            else { self.cacheExtra.removeObject(forKey: key) }
+                        }
+                    }
+                }
+            }
         })
     }
     
@@ -705,6 +719,58 @@ final class GestaltStore: ObservableObject {
         }
     }
 
+
+    /// 2.3.0: スロット変更をステージングへ反映する（書き込みは適用時）。
+    /// CacheExtra の同名キーは純正値へ戻す／純正に無ければ外す。
+    /// 純正キーは絶対に削除しない。
+    @discardableResult
+    func stageSlotValues(_ values: [String: Bool]) -> Bool {
+        switch MGCacheDataCoordinator.shared.resolveValidated(for: mgCurrentDict) {
+        case .failure(let err):
+            Alertinator.shared.alert(title: "スロットを解決できません", body: err.localizedDescription)
+            return false
+        case .success((let layout, var data)):
+            for (key, value) in values {
+                guard let slotIdx = layout.featureSlotIndices[key],
+                      layout.validateSingleBooleanSlot(slotIdx, in: data) else {
+                    Alertinator.shared.alert(title: "この端末では使えないスロットです", body: "スロット \(key) を検証できないため変更しませんでした。")
+                    return false
+                }
+                data[slotIdx * 8] = value ? 1 : 0
+            }
+            let testDict = NSMutableDictionary(dictionary: mgCurrentDict)
+            testDict["CacheData"] = data
+            if case .failure(let err) = layout.validatePlist(testDict) {
+                Alertinator.shared.alert(title: "キャッシュ検証に失敗しました", body: err.localizedDescription)
+                return false
+            }
+            objectWillChange.send()
+            for key in values.keys { restoreOrRemoveKey(key) }
+            mgCurrentDict["CacheData"] = data
+            return true
+        }
+    }
+
+    func stageSlotOffsets(_ offsets: [Int: UInt8]) -> Bool {
+        guard case .success((let layout, var data)) = MGCacheDataCoordinator.shared.resolveValidated(for: mgCurrentDict, checkWapiSlot: true) else {
+            Alertinator.shared.alert(title: "スロットを解決できません", body: "CacheData の検証に失敗したため変更しませんでした。")
+            return false
+        }
+        for (off, value) in offsets {
+            guard data.indices.contains(off), value <= 1 else { return false }
+            data[off] = value
+        }
+        let testDict = NSMutableDictionary(dictionary: mgCurrentDict)
+        testDict["CacheData"] = data
+        if case .failure(let err) = layout.validatePlist(testDict) {
+            Alertinator.shared.alert(title: "キャッシュ検証に失敗しました", body: err.localizedDescription)
+            return false
+        }
+        objectWillChange.send()
+        mgCurrentDict["CacheData"] = data
+        return true
+    }
+
     func mgFeatureSlotBinding(_ keys: [String], infoTitle: String? = nil, infoMessage: String? = nil) -> Binding<Bool> {
         return Binding<Bool>(
             get: {
@@ -720,9 +786,16 @@ final class GestaltStore: ObservableObject {
                     return data[slotIdx * 8] == 1
                 }
             },
-            set: { _ in
-                // 対策版 2.2.6: スロット書き込み全廃（事故対策）
-                Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
+            set: { enabled in
+                let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
+                var values: [String: Bool] = [:]
+                if case .success((let layout, _)) = MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
+                    for key in keys {
+                        values[key] = enabled ? true
+                            : (MGCacheDataCoordinator.shared.originalSlotValue(forKey: key, layout: layout, savedOriginalDict: savedOrig) ?? false)
+                    }
+                }
+                _ = self.stageSlotValues(values)
             }
         )
     }
@@ -754,9 +827,20 @@ final class GestaltStore: ObservableObject {
     }
 
     func canModifySlotRules(_ rules: [MGSlotRule]) -> Bool {
-        // 対策版 2.2.6: CacheData スロット書き込みは事故対策で全廃。
-        // スロット依存機能はすべて利用不可表示にする。
-        return false
+        guard !rules.isEmpty,
+              case .success((let layout, let data)) = MGCacheDataCoordinator.shared.resolveValidated(for: mgCurrentDict) else {
+            return false
+        }
+        var matched = 0
+        for rule in rules {
+            if let slotIdx = layout.featureSlotIndices[rule.key],
+               layout.validateSingleBooleanSlot(slotIdx, in: data) {
+                matched += 1
+            } else if rule.required {
+                return false
+            }
+        }
+        return matched > 0
     }
 
     func isSlotRulesNativeSatisfied(_ rules: [MGSlotRule]) -> Bool {
@@ -803,9 +887,16 @@ final class GestaltStore: ObservableObject {
                 }
                 return resolvedAny
             },
-            set: { _ in
-                // 対策版 2.2.6: スロット書き込み全廃（事故対策）
-                Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
+            set: { enabled in
+                let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
+                var values: [String: Bool] = [:]
+                if case .success((let layout, _)) = MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) {
+                    for rule in rules where layout.featureSlotIndices[rule.key] != nil {
+                        values[rule.key] = enabled ? rule.targetValue
+                            : (MGCacheDataCoordinator.shared.originalSlotValue(forKey: rule.key, layout: layout, savedOriginalDict: savedOrig) ?? !rule.targetValue)
+                    }
+                }
+                _ = self.stageSlotValues(values)
             }
         )
     }
@@ -909,8 +1000,38 @@ final class GestaltStore: ObservableObject {
     }
 
     func applyAppleIntelligenceOneClickFix() {
-        // 対策版 2.2.6: 地域変更＋スロット書き込みを含むため全廃（事故対策）
-        Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "この一括修正は地域変更と CacheData スロット書き込みを含むため、アクティベーション不能事故の対策として無効化されています。")
+        // 2.3.0 復活。地域・規制モデルは触らない（カメラ音タブの
+        // RegionCode=LL を保持）。競合キーを純正へ戻し、非純正AI
+        // スロットを純正値へ、AIキーを CacheExtra＋スロット両方へ。
+        objectWillChange.send()
+        mgPullKeys([MGKey.intInstall, MGKey.intBuild, MGKey.siriHub] + MGKey.advAppIntellKeys)
+        var values: [String: Bool] = [:]
+        if case .success((let layout, let data)) = MGCacheDataCoordinator.shared.resolveValidated(for: mgCurrentDict) {
+            let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
+            if let idx = layout.featureSlotIndices[MGKey.siriHub],
+               layout.validateSingleBooleanSlot(idx, in: data), data[idx * 8] == 1 {
+                values[MGKey.siriHub] = false
+                for k in [MGKey.onDeviceSiri, MGKey.modelPruning] {
+                    values[k] = MGCacheDataCoordinator.shared.originalSlotValue(forKey: k, layout: layout, savedOriginalDict: savedOrig) ?? false
+                }
+            }
+            if !isAdvAppleIntellHD() {
+                for key in MGKey.advAppIntellKeys {
+                    values[key] = isAdvAISlotNativeTrue(key, layout: layout, savedOrig: savedOrig)
+                }
+            }
+            if !isAppleIntellHD() {
+                for key in MGKey.appIntellAllKeys { values[key] = true }
+            }
+        }
+        if !isAppleIntellHD() {
+            for key in MGKey.appIntellAllKeys { cacheExtra[key] = 1 }
+        }
+        if !values.isEmpty { _ = stageSlotValues(values) }
+        // stageSlotValues が CacheExtra を純正へ戻すため AI キーを再設定
+        if !isAppleIntellHD() {
+            for key in MGKey.appIntellAllKeys { cacheExtra[key] = 1 }
+        }
     }
 
     func isAdvAppleIntellStagedOrActive() -> Bool {
@@ -934,9 +1055,14 @@ final class GestaltStore: ObservableObject {
                 }
                 return data[layout.greenTeaOffset] == 0 && data[layout.notGreenTeaOffset] == 1
             },
-            set: { _ in
-                // 対策版 2.2.6: スロット書き込み全廃（事故対策）
-                Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
+            set: { enabled in
+                guard case .success((let layout, _)) = MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict) else { return }
+                let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
+                let flags = MGCacheDataCoordinator.shared.originalFlags(for: layout, savedOriginalDict: savedOrig)
+                _ = self.stageSlotOffsets([
+                    layout.greenTeaOffset: enabled ? 0 : (flags?.greenTea == true ? 1 : 0),
+                    layout.notGreenTeaOffset: enabled ? 1 : (flags?.notGreenTea == true ? 1 : 0),
+                ])
             }
         )
     }
@@ -950,9 +1076,12 @@ final class GestaltStore: ObservableObject {
                 }
                 return data[wOff] == 0
             },
-            set: { _ in
-                // 対策版 2.2.6: スロット書き込み全廃（事故対策）
-                Alertinator.shared.alert(title: "利用不可（事故対策で無効化）", body: "CacheData スロットへの書き込みは、アクティベーション不能事故の対策として無効化されています。")
+            set: { enabled in
+                guard case .success((let layout, _)) = MGCacheDataCoordinator.shared.resolveValidated(for: self.mgCurrentDict, checkWapiSlot: true),
+                      let wOff = layout.wapiOffset else { return }
+                let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
+                let orig = MGCacheDataCoordinator.shared.originalFlags(for: layout, savedOriginalDict: savedOrig)?.wapi ?? false
+                _ = self.stageSlotOffsets([wOff: enabled ? 0 : (orig ? 1 : 0)])
             }
         )
     }
