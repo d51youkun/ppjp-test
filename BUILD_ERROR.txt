@@ -1,0 +1,2 @@
+SilentCamera/SilentCameraApp.swift:7:1: error: 'main' attribute cannot be used in a module that contains top-level code
+    | `- error: 'main' attribute cannot be used in a module that contains top-level code
