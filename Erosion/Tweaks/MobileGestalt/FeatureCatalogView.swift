@@ -363,55 +363,16 @@ struct FeatureCatalogView: View {
         }
     }
 
-    /// シャッター音無効化（2.2.5 強化）。
-    /// Nugget の「地域制限解除（シャッター音）」は RegionCode 等の
-    /// 地域偽装方式で、日本版では Siri AI が旧表示に落ちた実例があるため
-    /// 使わない。代わりに Erosion-CN 上流の実験スロット3件
-    /// （DeviceSupportsRegionalCameraShutterRelaxation=true、
-    /// KeyboardMutePreservesRegionalShutterClickBehavior=false、
-    /// 同 LegacyDevices=false。ハッシュは MD5("MGCopyAnswer"+キー名)
-    /// 形式で検証済み）だけを CacheData スロットへ書く。
-    /// CacheExtra には書かない（スロット専用キーの残留は 2.2.4 の
-    /// 掃除で除去され、再起動時の全体再構築の引き金にもならない）。
-    /// 地域・規制モデル（A3357）には触れない。実効性は実機未確認。
+    /// シャッター音無効化は対策版 2.2.6 で削除（事故対策）。
+    /// 実験スロット3件への書き込みがアクティベーション不能事故の
+    /// 複合要因の可能性があり、地域偽装へも進まない。
     private var shutterMuteRow: some View {
-        let namedRules: [(name: String, rule: MGSlotRule)] = [
-            ("DeviceSupportsRegionalCameraShutterRelaxation",
-             MGSlotRule(key: MGKey.shutterRelaxation, targetValue: true, required: true)),
-            ("KeyboardMutePreservesRegionalShutterClickBehavior",
-             MGSlotRule(key: MGKey.shutterKeyboardMutePreserve, targetValue: false, required: false)),
-            ("KeyboardMutePreservesRegionalShutterClickBehaviorForLegacyDevices",
-             MGSlotRule(key: MGKey.shutterLegacyMutePreserve, targetValue: false, required: false))
-        ]
-        let rules = namedRules.map(\.rule)
-        let canModify = store.canModifySlotRules(rules)
-        let diagnosticLines = store.slotRuleDiagnosticLines(namedRules)
-            + ["RegionCode: 現在=\((store.cacheExtra[MGKey.regionCode] as? String) ?? "なし") 純正=\(originalRegionCode.isEmpty ? "不明" : originalRegionCode)（変更しません）"]
-        return VStack(alignment: .leading, spacing: 6) {
-            PlainToggle(
-                "シャッター音無効化（実験・実機未確認）",
-                subtitle: canModify
-                    ? "地域偽装を使わない実験スロット3件方式です。日本版の地域・規制モデルは変更しません。ON→適用→冷再起動→消音モードでカメラ撮影して確認してください。効くかは実機未確認です"
-                    : "利用不可：このシステムでは対象スロットを解決できませんでした",
-                infoType: .warning,
-                infoTitle: "シャッター音について",
-                infoMessage: "日本版（J／A）は消音モードでもシャッター音が強制されます。Nugget 等の地域制限解除は RegionCode を海外版へ偽装する方式で、日本版では Siri AI が旧 Apple Intelligence 表示に落ちた実例があるため、Gestalt+ では地域偽装を使いません。代わりにシャッター緩和スロット3件だけを書き換えます（地域・規制モデル不触）。効かない場合は地域偽装へ進まず、OFF→適用→冷再起動かワンタップ復元で純正へ戻してください。なお日本国内では盗撮防止の観点からシャッター音が求められる場面があります。利用は自己責任で、公共の場では周囲への配慮をしてください。",
-                isOn: store.mgSlotRulesBinding(rules)
-            )
-            .disabled(!canModify)
-            ForEach(diagnosticLines, id: \.self) { line in
-                Text(line)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-            Button {
-                UIPasteboard.general.string = (["Gestalt+ シャッター音無効化 診断"] + diagnosticLines).joined(separator: "\n")
-                Haptic.shared.notify(.success)
-            } label: {
-                Label("シャッター音 診断をコピー", systemImage: "doc.on.doc")
-                    .font(.caption)
-            }
-            Text("確認手順：①ON→右上「適用」→差分確認 ②冷再起動（電源オフ→オン）③消音モードにしてカメラで撮影し、シャッター音が消えるか確認 ④Siri AI の表示が維持されているかも確認 ⑤結果と診断コピーを送ってください。適用した状態は希望状態プロファイルに保存され、戻り検出・自動再適用の対象になります")
+        VStack(alignment: .leading, spacing: 6) {
+            Label("シャッター音無効化：利用不可（事故対策で無効化）",
+                  systemImage: "speaker.slash")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text("2.2.5 の実験スロット方式は、アクティベーション不能事故の複合要因の可能性があるため削除しました。地域偽装（RegionCode 変更）へも進みません（Siri AI 劣化の実例があるため）。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -512,7 +473,7 @@ struct FeatureCatalogView: View {
             "睡眠時無呼吸の通知",
             subtitle: canModify
                 ? "Apple Watch／iPhone のヘルス前提です。iPad 単体では実効性が無い場合があります"
-                : "利用不可：このシステムでは対象スロットを解決できませんでした",
+                : "利用不可（事故対策で無効化：CacheData スロット書き込み全廃）",
             isOn: store.mgSlotRulesBinding(rules)
         )
         .disabled(!canModify)
@@ -618,14 +579,13 @@ struct FeatureCatalogView: View {
     }
 
     private var cellularStrongBinding: Binding<Bool> {
+        // 対策版 2.2.6: CacheExtra 分のみ。スロット分は事故対策で無効化。
         let keys = cellularStrongKeys.map(\.key)
         let extraBinding = carPlayCacheExtraBinding(keys: keys)
-        let slotRules = keys.map { MGSlotRule(key: $0, targetValue: true, required: false) }
         return Binding(
             get: { extraBinding.wrappedValue && spoofProductType == cellularProductType },
             set: { enabled in
                 extraBinding.wrappedValue = enabled
-                store.mgSlotRulesBinding(slotRules).wrappedValue = enabled
                 spoofProductType = enabled ? cellularProductType : ogProductType
             }
         )
@@ -667,7 +627,7 @@ struct FeatureCatalogView: View {
             PlainToggle(
                 "セルラー完全偽装・強め（実験・実機確認済み：モバイル通信項目が出現）",
                 subtitle: dangerUnlock
-                    ? "実機確認済み（2026-12-31）：iPad Pro M5（Wi-Fi モデル）で強めを適用したら、設定に「モバイル通信」と機内モードが出現し、モバイルデータ通信ページと eSIM 追加の QR コード画面まで開けました。ステータスバー右上にセルラー電波アイコンも出ます。ただし QR 自体は空白で、実際の eSIM 追加・通信はできません（モデム／eSIM の実体が無く、EID 等の実在判定を通らないため）。手順：危険項目を解錠→強め ON→適用→冷再起動。内容：\(cellularProductType) への偽装と Telephony／CellularData／HasBaseband／APN／CellBroadcast／4G／テザリング等の能力キー一式（16キー）を CacheExtra と CacheData スロット両方に書きます。警告：Face ID／Wi-Fi／Siri AI が壊れる場合があります。地域・規制モデルには触れません。OFF→適用→冷再起動で純正へ戻ります。なお 2.1.0 時点では「何も変わらなかった」報告があり、適用経路・再起動条件・マージ不具合等で効いていなかった可能性があります。5G+ 表示はステータスバー編集の通信表示と組み合わせてください（セルラー強め適用済みが前提の手順をステータスバー編集に用意しています）"
+                    ? "実機確認済み（2026-12-31）：iPad Pro M5（Wi-Fi モデル）で強めを適用したら、設定に「モバイル通信」と機内モードが出現し、モバイルデータ通信ページと eSIM 追加の QR コード画面まで開けました。ステータスバー右上にセルラー電波アイコンも出ます。ただし QR 自体は空白で、実際の eSIM 追加・通信はできません（モデム／eSIM の実体が無く、EID 等の実在判定を通らないため）。手順：危険項目を解錠→強め ON→差分確認→適用。内容：\(cellularProductType) への偽装と Telephony／CellularData／HasBaseband／APN／CellBroadcast／4G／テザリング等の能力キー一式（16キー）を CacheExtra にだけ書きます（対策版 2.2.6 でスロット分は事故対策のため無効化しました。そのためモバイル通信項目が出るかどうかは未確定です）。警告：Face ID／Wi-Fi／Siri AI が壊れる場合があります。地域・規制モデルには触れません。OFF→適用で純正へ戻ります。なお 2.1.0 時点では「何も変わらなかった」報告があり、適用経路・再起動条件・マージ不具合等で効いていなかった可能性があります。5G+ 表示はステータスバー編集の通信表示と組み合わせてください（セルラー強め適用済みが前提の手順をステータスバー編集に用意しています）"
                     : "ガード中：下の「危険項目の解錠」を ON にした場合のみ変更できます",
                 isOn: cellularStrongBinding
             )
@@ -684,7 +644,7 @@ struct FeatureCatalogView: View {
                 Label("セルラー偽装 診断をコピー", systemImage: "doc.on.doc")
                     .font(.caption)
             }
-            Text("実機結果（2026-12-31）：強め適用で「モバイル通信」項目・機内モード・eSIM 追加 QR 画面が出現（QR は空白で eSIM 追加・通信は不可）。再現手順は危険項目を解錠→強め ON→適用→冷再起動→設定で確認。異常時は強め OFF→適用→冷再起動（またはワンタップ復元）。適用した状態は希望状態プロファイルに保存され、戻り検出・全部再適用の対象になります")
+            Text("実機結果（2026-12-31）：強め適用で「モバイル通信」項目・機内モード・eSIM 追加 QR 画面が出現（QR は空白で eSIM 追加・通信は不可）。対策版ではスロット分を書かないため、同じ結果になるかは未確定です。異常時は強め OFF→適用（またはワンタップ復元）。適用は自己責任、バックアップ必須です")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -750,21 +710,7 @@ struct FeatureCatalogView: View {
         carPlayCacheExtraBinding(keys: carPlayCacheExtraKeys)
     }
 
-    /// 強め2: CacheExtra 直接書き込みに加え、解決できるキーは
-    /// CacheData スロットも同時に立てる（required: false で、
-    /// スロットが無いキーは CacheExtra のみ）。OFF で両方純正へ戻す。
-    private var carPlayStrong2Binding: Binding<Bool> {
-        let keys = carPlayStrong2Keys.map(\.key)
-        let extraBinding = carPlayCacheExtraBinding(keys: keys)
-        let slotRules = keys.map { MGSlotRule(key: $0, targetValue: true, required: false) }
-        return Binding(
-            get: { extraBinding.wrappedValue },
-            set: { enabled in
-                extraBinding.wrappedValue = enabled
-                store.mgSlotRulesBinding(slotRules).wrappedValue = enabled
-            }
-        )
-    }
+    // 対策版 2.2.6: CarPlay 強め2 の binding は削除（事故対策で利用不可）。
 
     private func carPlayDiagnosticLines() -> [String] {
         var lines: [String] = []
@@ -801,30 +747,26 @@ struct FeatureCatalogView: View {
     }
 
     private var carPlayRow: some View {
-        let rules = [
-            MGSlotRule(key: MGKey.stark, targetValue: true),
-            MGSlotRule(key: MGKey.carPlay2, targetValue: true)
-        ]
-        let canModify = store.canModifySlotRules(rules)
+        // 対策版 2.2.6: 標準は CacheExtra 明示キー（Stark＋CarPlay2）のみ。
+        // スロット書き込みと強め2は事故対策で無効化。
         return VStack(alignment: .leading, spacing: 8) {
             PlainToggle(
                 "CarPlay の強制有効化・標準（実験）",
-                subtitle: canModify
-                    ? "StarkCapability と CarPlay2 の CacheData スロットを有効化します。2.0.2 実機では標準＋強めで設定→一般に CarPlay 項目が出現しました（ページは空白）。反映には冷再起動（電源オフ→オン）が必要です"
-                    : "利用不可：このシステムでは CarPlay 対象スロットを解決できませんでした",
-                isOn: store.mgSlotRulesBinding(rules)
+                subtitle: "StarkCapability と DeviceSupportsCarPlay2 を CacheExtra にだけ書きます（対策版 2.2.6 でスロット書き込みは全廃）。2.0.2 実機では標準＋強めで設定→一般に CarPlay 項目が出現しました（ページは空白）。CacheExtra のみで同じ結果になるかは未確定です",
+                isOn: carPlayCacheExtraBinding(keys: [MGKey.stark, MGKey.carPlay2])
             )
-            .disabled(!canModify)
             PlainToggle(
                 "CarPlay の強制有効化・強め（実験）",
                 subtitle: "標準に加えて CacheExtra へ StarkCapability／DeviceSupportsCarPlay2／DeviceSupportsCarIntegration の3キーを直接書きます。DeviceSupportsCarIntegration は公開仕様で上書き不可とされていますが、直接書き込みで通るかは未検証です。地域・規制モデルには触れません。OFF で純正値へ戻ります",
                 isOn: carPlayStrongBinding
             )
-            PlainToggle(
-                "CarPlay の強制有効化・強め2（実験）",
-                subtitle: "項目は出たがページが空白だった対策。Telephony 系4キー・運転中の集中モード・Siri・AWDL・AirPlay ミラーリング・セルラーデータ・テザリングの計10キーを CacheExtra と解決できる CacheData スロットの両方に書きます。電話・モバイル通信の表示が増える場合があります（モデムは増えず通信はできません）。異常時は OFF→適用→冷再起動で純正へ戻ります。地域・規制モデル・DeviceClass には触れません",
-                isOn: carPlayStrong2Binding
-            )
+            Label("CarPlay の強制有効化・強め2：利用不可（事故対策で無効化）",
+                  systemImage: "car")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text("強め2（Telephony 系10キー＋スロット両書き）は、スロット書き込みを含むため対策版 2.2.6 で無効化しました。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             ForEach(carPlayDiagnosticLines(), id: \.self) { line in
                 Text(line)
                     .font(.system(.caption2, design: .monospaced))
@@ -837,13 +779,10 @@ struct FeatureCatalogView: View {
                 Label("CarPlay 診断をコピー", systemImage: "doc.on.doc")
                     .font(.caption)
             }
-            Text("ゴールは車載機に繋いで映ることです。設定ページは「Error loading Settings Experience Content. pluginDoesNotExist」になる場合があります。これは設定アプリ側の CarPlay プラグインが iPad では登録されていないためで、開けなくても車載機との接続判定（carplayd／Stark 側）は別経路です。プラグイン実体はシステムボリューム側にあり、データ側へファイルを置いて登録する経路は公開仕様に無く、署名・許可リストの壁もあるため移植はできません。設定ページは諦めて接続を試してください")
+            Text("ゴールは車載機に繋いで映ることです。設定ページは「Error loading Settings Experience Content. pluginDoesNotExist」になる場合があります。これは設定アプリ側の CarPlay プラグインが iPad では登録されていないためで、開けなくても車載機との接続判定（carplayd／Stark 側）は別経路です。プラグイン実体はシステムボリューム側にあり、データ側へファイルを置いて登録する経路は公開仕様に無く、署名・許可リストの壁もあるため移植はできません。")
                 .font(.caption)
                 .foregroundStyle(.orange)
-            Text("試し方：標準＋強め＋強め2を全部 ON→「適用」→差分確認→冷再起動（電源オフ→オン）→そのまま車へ有線接続（下の手順）。設定ページが開けるかは判定に使わないでください")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text("車載機接続テスト：①車側で CarPlay を有効化（車の設定で Apple CarPlay／スマートフォン連携をオン）②Siri・Bluetooth・Wi-Fi をオン③まず有線：CarPlay 対応 USB ポートへデータ通信できるケーブルで接続し、iPad のロックを解除して許可ダイアログが出たら許可④反応が無ければ車画面の CarPlay ロゴをタップ⑤ワイヤレスは車をペアリングモードにして設定→一般→CarPlay→「利用可能な車」から選択。反応があった場合（車画面に CarPlay 表示・iPad に許可ダイアログ等）も、なかった場合も、車画面と iPad 画面のスクショ＋「CarPlay 診断をコピー」を送ってください。ワイヤレスは設定ページが開けないとペアリング開始できない可能性が高いため、まず有線で判定してください")
+            Text("適用は自己責任、バックアップ必須です。差分プレビューで想定外のキーが含まれていたら適用しないでください。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -1185,18 +1124,8 @@ struct FeatureCatalogView: View {
             }
         }
 
-        // CacheData スロット専用キーは CacheExtra へ残さない（既存画面と同じ掃除）。
-        // ただし地域を明示選択した場合は RegionInfo を残す。
-        if raveSupported() {
-            if !explicitRegionSelection {
-                cacheExtra.removeObject(forKey: MGKey.regionInfo)
-            }
-            cacheExtra.removeObject(forKey: "0L5PkT61qoH1b/B1USWqjQ")
-        }
-        for conflictKey in ["iyfxmLogGVIaH7aEgqwcIA", "4snMZS8LJkSctKypt2m+xA", "hiHut/WR+B9Lx/vd0WyeNg", "green-tea", "not-green-tea", "wapi"]
-            + MGKey.advAppIntellKeys + MGKey.mediaHealthAllKeys + MGKey.experimentalCacheSlotKeys {
-            cacheExtra.removeObject(forKey: conflictKey)
-        }
+        // 対策版 2.2.6: 候補側の掃除（キー除去）は全廃。想定外差分は
+        // 書き込み直前の中央ガード（mgSafetyGuard226）で中止する。
         return candidate
     }
 
@@ -1230,14 +1159,13 @@ struct FeatureCatalogView: View {
                     baseline: baselineDict, candidate: candidate, live: live) else {
                     Alertinator.shared.alert(
                         title: "他の変更と競合しています",
-                        body: "画面を開いてから MobileGestalt が他ツール等で変更され、CacheData スロットも両方で変わっています。安全のため書き込みを中止しました。再読み込みしてから適用し直してください。")
+                        body: "画面を開いてから MobileGestalt が他ツール等で変更されたか、CacheData（スロット）の変更が含まれています。安全のため書き込みを中止しました。再読み込みしてから適用し直してください。")
                     hasLoaded = false
                     loadDict()
                     return
                 }
                 toWrite = merged
             }
-            let cacheDataChanged = (baselineDict["CacheData"] as? Data) != (toWrite["CacheData"] as? Data)
             let data = try PropertyListSerialization.data(fromPropertyList: toWrite, format: .binary, options: 0)
             let res = mgWriteDetailed(data)
             guard res.0 else { throw NSError(domain: "Erosion.Catalog", code: 4, userInfo: [NSLocalizedDescriptionKey: res.1]) }
