@@ -1,6 +1,6 @@
 //
 //  PendingApply.swift
-//  Gestalt+ 2.2.0 — 一括適用（未適用の変更を溜めて1回で全部適用）
+//  Gestalt+ 2.2.8 — 一括適用（未適用の変更を溜めて1回で全部適用）
 //
 //  各タブで変更した内容は「未適用の変更」として溜まり、ホームの
 //  一括適用バーから差分プレビュー→確認→マージ書き込みで一括反映する。
@@ -178,15 +178,92 @@ enum PendingApply {
         return (true, "Gestalt を適用しました（反映には Respring／冷再起動が必要です）")
     }
 
+
+    // MARK: - 機能カタログ選択（実差分判定 2.2.8）
+
+    /// 機能カタログ側の選択（機種名・Dynamic Island 位置調整）のうち、
+    /// 実機の現在値と実際に食い違うものだけを未適用として返す。
+    /// 適用済みで現在値と一致する選択は未適用に数えない
+    /// （2.2.7 では選択フラグ自体を数えていたため、適用済みでも
+    /// カメラ音無効化の単独適用ガードに引っかかっていた）。
+    static func catalogSelectionPendingLabels() -> [String] {
+        guard let live = liveDict(),
+              let extra = live["CacheExtra"] as? NSDictionary else { return [] }
+        let defaults = UserDefaults.standard
+        var labels: [String] = []
+        let artwork = extra[MGKey.artwork] as? NSDictionary
+
+        if defaults.bool(forKey: "catalogDeviceNameEnabled") {
+            let name = (defaults.string(forKey: "catalogDeviceName") ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty {
+                let current = [
+                    artwork?["ArtworkDeviceProductDescription"] as? String,
+                    extra[MGKey.modelNameOuter1] as? String,
+                    extra[MGKey.modelNameOuter2] as? String,
+                ]
+                if current.contains(where: { $0 != name }) {
+                    labels.append("機種名の変更")
+                }
+            }
+        }
+
+        // Dynamic Island 位置調整は危険項目解錠時のみ候補へ反映される
+        // （FeatureCatalogView.buildCandidate と同じ条件）。
+        let subtypeSelection = defaults.integer(forKey: "catalogDynamicIslandSubtype")
+        let effectiveSubtype = subtypeSelection != 0 ? subtypeSelection
+            : (defaults.bool(forKey: "catalogDynamicIslandStrong") ? 2556 : 0)
+        if defaults.bool(forKey: "catalogDangerUnlock"), effectiveSubtype != 0 {
+            let currentSubtype = (artwork?["ArtworkDeviceSubType"] as? NSNumber)?.intValue ?? 0
+            let islandOn = (extra[MGKey.island] as? NSNumber)?.boolValue ?? false
+            if currentSubtype != effectiveSubtype || !islandOn {
+                labels.append("Dynamic Island 位置調整")
+            }
+        }
+        return labels
+    }
+
+    /// 他の未適用選択を全部取り消す（書き込みなし・選択だけ破棄）。
+    /// 機能カタログ選択を初期値へ戻し、ステージングを実機状態へ
+    /// 同期し、ステータスバー pending を適用済み設定へ戻す。
+    /// MobileGestalt 本体・希望状態には一切触れない。
+    static func discardAllPendingSelections() {
+        let defaults = UserDefaults.standard
+        defaults.set(false, forKey: "catalogDeviceNameEnabled")
+        defaults.set(0, forKey: "catalogDynamicIslandSubtype")
+        defaults.set(false, forKey: "catalogDynamicIslandStrong")
+        if let live = liveDict(),
+           let data = try? PropertyListSerialization.data(
+               fromPropertyList: live, format: .binary, options: 0),
+           let mutable = (try? PropertyListSerialization.propertyList(
+               from: data, options: [.mutableContainersAndLeaves],
+               format: nil)) as? NSMutableDictionary {
+            GestaltStore.shared.mgCurrentDict = mutable
+        }
+        if let appliedData = try? Data(contentsOf: statusBarAppliedURL) {
+            try? appliedData.write(to: statusBarPendingURL, options: .atomic)
+            mgExcludeFromCloudBackup(statusBarPendingURL)
+        } else if let pending = statusBarPendingConfig() {
+            markStatusBarApplied(pending)
+        }
+    }
+
     // MARK: - 合計
 
+    /// ホームの未適用件数も実差分判定に統一する（2.2.8）。
+    /// 希望状態との食い違いは未適用に数えない。
     static func pendingCount() -> Int {
-        gestaltPendingDiffs().count + (statusBarHasPending() ? 1 : 0)
+        gestaltPendingDiffs().count
+            + catalogSelectionPendingLabels().count
+            + (statusBarHasPending() ? 1 : 0)
     }
 
     static func pendingSummaryLines() -> [String] {
         var lines = gestaltPendingDiffs().prefix(20).map {
             "・Gestalt \($0.label): \($0.beforeText) → \($0.afterText)"
+        }
+        for label in catalogSelectionPendingLabels() {
+            lines.append("・機能カタログ選択: \(label)（実機の現在値と食い違い）")
         }
         if let sb = statusBarPendingSummary() {
             lines.append("・\(sb)")

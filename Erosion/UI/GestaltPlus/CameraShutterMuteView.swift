@@ -1,6 +1,6 @@
 //
 //  CameraShutterMuteView.swift
-//  Gestalt+ 2.2.7 実験版 — 「カメラ音無効化」専用タブ
+//  Gestalt+ 2.2.8 実験版 — 「カメラ音無効化」専用タブ
 //
 //  シャッター音関係は全部このタブに集約する:
 //  - 第1段: CacheData スロット3件だけの単独トグル
@@ -33,10 +33,6 @@ struct CameraShutterMuteView: View {
 
     /// 危険項目の解錠（機能カタログと共通の保存キー）。
     @AppStorage("catalogDangerUnlock") private var dangerUnlock = false
-    // 機能カタログ側の未適用選択（単独適用の前提確認用に読むだけ）。
-    @AppStorage("catalogDeviceNameEnabled") private var deviceNameEnabled = false
-    @AppStorage("catalogDynamicIslandStrong") private var dynamicIslandStrong = false
-    @AppStorage("catalogDynamicIslandSubtype") private var dynamicIslandSubtype = 0
 
     private enum Kind {
         case shutter
@@ -66,6 +62,7 @@ struct CameraShutterMuteView: View {
         List {
             riskSection
             statusSection
+            pendingSection
             shutterSection
             regionSection
             restoreSection
@@ -164,7 +161,7 @@ struct CameraShutterMuteView: View {
 
     private var riskSection: some View {
         Section {
-            Label("実験版 2.2.7（手元渡しのみ・アプリソース未掲載）",
+            Label("実験版 2.2.8（手元渡しのみ・アプリソース未掲載）",
                   systemImage: "exclamationmark.shield.fill")
                 .foregroundStyle(.red)
                 .font(.headline)
@@ -205,6 +202,72 @@ struct CameraShutterMuteView: View {
             LabeledContent("純正バックアップ", value: fm.fileExists(atPath: MGURL.savedGestaltURL.path) ? "保存済み（上書きしません）" : "未保存（初回読み込み時に保存）")
         } header: {
             HeaderLabel("状態", symbol: "info.circle")
+        }
+    }
+
+
+    /// 未適用選択・希望状態の破棄（2.2.8）。どちらも書き込みなし。
+    /// 希望状態が残っていても単独適用は止めない（同時書き込み
+    /// しないことが条件）。古い希望状態が実機と食い違う場合は
+    /// ここで消せる。
+    private var pendingSection: some View {
+        let _ = refreshTick
+        let catalogLabels = PendingApply.catalogSelectionPendingLabels()
+        let gestaltCount = PendingApply.gestaltPendingDiffs().count
+        let statusBarPending = PendingApply.statusBarHasPending()
+        let hasPending = !catalogLabels.isEmpty || gestaltCount > 0 || statusBarPending
+        var parts: [String] = []
+        if gestaltCount > 0 { parts.append("Gestalt \(gestaltCount)件") }
+        parts.append(contentsOf: catalogLabels)
+        if statusBarPending { parts.append("ステータスバー") }
+        let pendingSummary = parts.joined(separator: "、")
+        return Section {
+            if hasPending {
+                Text("他の未適用変更（実差分）: \(pendingSummary)")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else {
+                Text("他の未適用変更（実差分）はありません。適用済みで現在値と一致する選択は未適用に数えません。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Button(role: .destructive) {
+                Alertinator.shared.confirmDestructive(
+                    title: "他の未適用選択を全部取り消しますか？",
+                    body: "機種名・Dynamic Island 位置調整などの選択と、ステージング中の変更、ステータスバーの未適用設定を破棄します。MobileGestalt 本体へは書き込みません（実機の現在値は変わりません）。希望状態は消しません。",
+                    destructiveLabel: "全部取り消す"
+                ) {
+                    PendingApply.discardAllPendingSelections()
+                    refreshTick += 1
+                    Haptic.shared.notify(.success)
+                }
+            } label: {
+                Label("他の未適用選択を全部取り消す", systemImage: "trash")
+            }
+            if DesiredStateStore.hasDesiredState {
+                Text("希望状態が保存されています。希望状態が残っていてもカメラ音の単独適用は止めません（同時書き込みはしません）。古い希望状態が実機と食い違う場合は消せます。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button(role: .destructive) {
+                    Alertinator.shared.confirmDestructive(
+                        title: "希望状態を全部消しますか？",
+                        body: "保存された希望状態プロファイルを削除します。MobileGestalt 本体へは書き込みません（実機の現在値は変わりません）。戻り検出・手動再適用の材料は無くなります。",
+                        destructiveLabel: "希望状態を全部消す"
+                    ) {
+                        DesiredStateStore.clear()
+                        refreshTick += 1
+                        Haptic.shared.notify(.success)
+                    }
+                } label: {
+                    Label("希望状態を全部消す", systemImage: "trash")
+                }
+            } else {
+                Text("希望状態は保存されていません。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            HeaderLabel("未適用選択と希望状態", symbol: "tray")
         }
     }
 
@@ -337,7 +400,7 @@ struct CameraShutterMuteView: View {
             return
         }
         UIPasteboard.general.string =
-            "Gestalt+ カメラ音無効化診断（2.2.7 実験版）\n" +
+            "Gestalt+ カメラ音無効化診断（2.2.8 実験版）\n" +
             MGShutterExperiment.diagnosticLines(live: live).joined(separator: "\n") +
             "\n" +
             MGRegionPresetExperiment.diagnosticLines(live: live).joined(separator: "\n")
@@ -394,8 +457,11 @@ struct CameraShutterMuteView: View {
 
     // MARK: - 単独適用の前提
 
-    /// 他の未適用変更があれば理由を返す。第2段の OFF（純正 J へ戻す）
-    /// では、希望状態との RegionCode 食い違いだけは除外する。
+    /// 他の未適用変更（実差分）があれば理由を返す（2.2.8）。
+    /// 判定は実機の現在値との実差分のみ。適用済みで現在値と
+    /// 一致する選択は未適用に数えない。希望状態の有無・食い違い
+    /// では止めない（カメラ音の単独適用と同時書き込みしない
+    /// ことが条件で、希望状態自体は書き込み材料にしない）。
     private func otherPendingReason(kind: Kind) -> String? {
         if PendingApply.statusBarHasPending() {
             return "ステータスバーの未適用変更があります"
@@ -404,17 +470,9 @@ struct CameraShutterMuteView: View {
         if !gestaltDiffs.isEmpty {
             return "Gestalt の未適用変更が\(gestaltDiffs.count)件あります（\(gestaltDiffs.prefix(5).map { $0.label }.joined(separator: "、"))）"
         }
-        if deviceNameEnabled || dynamicIslandSubtype != 0 || dynamicIslandStrong {
-            return "機種名・Dynamic Island 位置調整の未適用選択があります"
-        }
-        if let live = PendingApply.liveDict() {
-            var reverted = DesiredStateStore.revertedKeys(live: live)
-            if kind == .region {
-                reverted.removeAll { $0 == MGKey.regionCode }
-            }
-            if !reverted.isEmpty {
-                return "希望状態と食い違う（戻っている）項目が\(reverted.count)件あります"
-            }
+        let catalogLabels = PendingApply.catalogSelectionPendingLabels()
+        if !catalogLabels.isEmpty {
+            return "\(catalogLabels.joined(separator: "、"))の未適用選択があります（実機の現在値と食い違い）"
         }
         return nil
     }
@@ -470,7 +528,13 @@ struct CameraShutterMuteView: View {
         if let reason = otherPendingReason(kind: kind) {
             Alertinator.shared.alert(
                 title: "他の未適用変更があるため中止しました",
-                body: "\(reason)。カメラ音無効化は他の希望状態キーと同時適用しません。先に未適用変更を適用するか取り消して、未適用が0件になってから単独で試してください。")
+                body: "\(reason)。カメラ音無効化は他の変更と同時適用しません。未適用選択を取り消す（書き込みなし）か、先に適用して、実差分の未適用が0件になってから単独で試してください。希望状態が残っているだけでは止めません。",
+                actionLabel: "他の未適用選択を全部取り消す",
+                action: {
+                    PendingApply.discardAllPendingSelections()
+                    refreshTick += 1
+                    Haptic.shared.notify(.success)
+                })
             return
         }
         let prepared = prepare(kind: kind, live: live, enabled: enabled)

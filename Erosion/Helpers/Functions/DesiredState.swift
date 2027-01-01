@@ -48,6 +48,13 @@ enum DesiredStateStore {
 
     static var hasDesiredState: Bool { load() != nil }
 
+    /// 希望状態を全部消す（2.2.8）。ファイル削除のみで、
+    /// MobileGestalt 本体へは一切書き込まない。古い希望状態が
+    /// 実機（ほぼ純正）と食い違って未適用扱いになる場合の破棄用。
+    static func clear() {
+        try? FileManager.default.removeItem(at: fileURL)
+    }
+
     /// 希望状態の CacheExtra のうち、現在の実機状態と食い違うキー一覧。
     /// 他ツール／キャッシュ再構築で戻された項目の検出に使う。
     static func revertedKeys(live: NSDictionary) -> [String] {

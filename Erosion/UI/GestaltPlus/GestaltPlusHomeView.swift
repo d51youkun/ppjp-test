@@ -186,12 +186,12 @@ struct GestaltPlusHomeView: View {
     var body: some View {
         List {
             Section {
-                Label("実験版 2.2.7（2.2.6 対策版＋シャッター音単独実験）", systemImage: "exclamationmark.shield.fill")
+                Label("実験版 2.2.8（2.2.6 対策版＋シャッター音単独実験）", systemImage: "exclamationmark.shield.fill")
                     .foregroundStyle(.red)
                     .font(.headline)
                 Text("2.2.4／2.2.5 で、実機がアクティベーションロック画面へ飛ばされ、リカバリーモードでの強制復元が必要になる重大事故が起きました。原因最有力は、書き込み直前の「掃除」（スロット一括同期＋純正キー除去）と、開いただけで希望状態全体を書き戻す自動再適用です。")
                     .font(.caption)
-                Text("対策版で無効化したもの：①掃除（スロット一括同期・純正キー除去）全廃 ②自動再適用全廃（起動時は読み取り専用、開いただけでは何も書き込みません）③希望状態の全体書き戻し（CacheData 全体置換）全廃 ④CacheData スロットへの書き込みは原則全廃（CarPlay 強め2・セルラー強めのスロット分などは利用不可）。例外は実験版 2.2.7 の「カメラ音無効化」タブだけで、第1段シャッター音3スロットと第2段地域偽装（RegionCode 1キー、同時適用禁止）を、危険項目解錠＋二重確認＋差分プレビューを経た単独適用のみ許可します ⑤想定外の差分（シャッター音以外のスロット変更・純正キー削除・危険キー追加等）があれば書き込み中止。")
+                Text("対策版で無効化したもの：①掃除（スロット一括同期・純正キー除去）全廃 ②自動再適用全廃（起動時は読み取り専用、開いただけでは何も書き込みません）③希望状態の全体書き戻し（CacheData 全体置換）全廃 ④CacheData スロットへの書き込みは原則全廃（CarPlay 強め2・セルラー強めのスロット分などは利用不可）。例外は実験版 2.2.8 の「カメラ音無効化」タブだけで、第1段シャッター音3スロットと第2段地域偽装（RegionCode 1キー、同時適用禁止）を、危険項目解錠＋二重確認＋差分プレビューを経た単独適用のみ許可します ⑤想定外の差分（シャッター音以外のスロット変更・純正キー削除・危険キー追加等）があれば書き込み中止。")
                     .font(.caption)
                 Text("シャッター音実験はアプリソースには載せていない手元渡しの実験版です。前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり。「安全」とは断定しません。適用は自己責任で、必ず事前にバックアップを取ってください。")
                     .font(.caption)
@@ -228,6 +228,19 @@ struct GestaltPlusHomeView: View {
                     Text(batchNote)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                Button(role: .destructive) {
+                    Alertinator.shared.confirmDestructive(
+                        title: "他の未適用選択を全部取り消しますか？",
+                        body: "機種名・Dynamic Island 位置調整などの選択と、ステージング中の変更、ステータスバーの未適用設定を破棄します。MobileGestalt 本体へは書き込みません（実機の現在値は変わりません）。希望状態は消しません。",
+                        destructiveLabel: "全部取り消す"
+                    ) {
+                        PendingApply.discardAllPendingSelections()
+                        pendingCount = PendingApply.pendingCount()
+                        batchNote = "未適用選択を取り消しました（書き込みなし）"
+                    }
+                } label: {
+                    Label("他の未適用選択を全部取り消す", systemImage: "trash")
                 }
             } header: {
                 Text("一括適用")
@@ -270,6 +283,23 @@ struct GestaltPlusHomeView: View {
                         Label("手動で再適用（差分確認つき）", systemImage: "arrow.triangle.2.circlepath")
                     }
                     .buttonStyle(.bordered)
+                }
+                if DesiredStateStore.hasDesiredState {
+                    Button(role: .destructive) {
+                        Alertinator.shared.confirmDestructive(
+                            title: "希望状態を全部消しますか？",
+                            body: "保存された希望状態プロファイルを削除します。MobileGestalt 本体へは書き込みません（実機の現在値は変わりません）。戻り検出・手動再適用の材料は無くなります。希望状態が残っていてもカメラ音の単独適用は止めません。",
+                            destructiveLabel: "希望状態を全部消す"
+                        ) {
+                            DesiredStateStore.clear()
+                            revertedCount = 0
+                            revertedNote = ""
+                            persistenceStatus = "希望状態を消しました（書き込みなし）"
+                            checkPersistence()
+                        }
+                    } label: {
+                        Label("希望状態を全部消す", systemImage: "trash")
+                    }
                 }
                 Text("自動再適用は事故対策で全廃しました。起動時は読み取り専用で、開いただけでは何も書き込みません。")
                     .font(.caption)
