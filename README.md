@@ -1,5 +1,15 @@
 # Gestalt+（ゲシュタルトプラス）
 
+> **⚠️ 事故と対策版 2.2.6 について**
+> 2.2.4／2.2.5 で、実機がアクティベーションロック画面へ飛ばされ、
+> リカバリーモードでの強制復元が必要になる重大事故が起きました。
+> 2.2.4／2.2.5 は使用禁止です。原因最有力は書き込み直前の「掃除」
+> （スロット一括同期＋純正キー除去）と、開いただけで希望状態全体を
+> 書き戻す自動再適用です。対策版 2.2.6 では、掃除・自動再適用・
+> 希望状態の全体書き戻し・CacheData スロット書き込みを全廃し、
+> 起動時は読み取り専用、想定外差分があれば書き込み中止にしました。
+> ただし「安全」とは断定しません。適用は自己責任、バックアップ必須です。
+
 iPadOS 27.3 Beta 1 に対応明記がありコードが公開されている MobileGestalt 系ツール
 （Erosion 本家／Erosion-CN／GestaltX／GestaltEdit／WorstGestalt／Terrain／M7C10／
 Regitela／WQFiles／Cardboard）の機能を全部集めた集大成です。
@@ -72,7 +82,10 @@ Bundle ID・App Group・純正バックアップは引き継ぎます（上書�
   生成側 archive は正常で、既存項目マージも働いていなかった）。
   2.2.2 で自前 bplist パーサへ差し替え、診断に $top／root キーと
   クラス定義一覧を出すようにした
-- 2.2.5 でシャッター音無効化を強化：Nugget の地域制限解除は
+- 2.2.6 対策版：上記事故を受け、掃除・自動再適用・全体書き戻し・
+  スロット書き込みを全廃。シャッター音無効化と CarPlay 強め2は
+  利用不可、セルラー強め／CarPlay 標準は CacheExtra 分のみ。
+- 2.2.5 でシャッター音無効化を強化（**使用禁止・事故版**）：Nugget の地域制限解除は
   RegionCode 偽装方式で、日本版では Siri AI が旧表示に落ちた実例が
   あるため使わない。Erosion-CN 上流の実験スロット3件
   （DeviceSupportsRegionalCameraShutterRelaxation=true、
@@ -178,7 +191,7 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | 充電上限 | 1 | CacheExtra `37NVydb//GP/GrhuTN+exg` | 要 |
 | 起動音 | 1 | CacheExtra `QHxt+hGLaBPbQJbXiUJX3w` | 要 |
 | Stage Manager | 1 | CacheExtra `qeaj75wk3HF4DwQ8qbIi7g`。M5 は純正対応、OFF 方向は実験的 | 要 |
-| シャッター音無効化 | 1 | 2.2.5 で強化：地域偽装を使わない実験スロット3件（RegionalCameraShutterRelaxation=true、KeyboardMutePreserves…=false×2）方式＋診断コピー＋確認手順。日本版の地域・規制モデルは変更しない。実効性は実機未確認 | 要 |
+| シャッター音無効化 | 1 | 対策版 2.2.6 で削除（事故対策）。地域偽装へも進まない | 利用不可 |
 | 常時表示（AoD） | 1 | CacheExtra `2OOJf1VhaM7NxfRok3HbWQ`＋`j8/Omm6s1lsmTDFsXjsBfA`。焼き付き・電池警告付き | 要 |
 | AoD Vibrancy | 1 | CacheExtra `ykpu7qyhqFweVMKtxNylWA`。AoD 有効時のみ | 要 |
 | Apple Pencil 設定 | 1 | CacheExtra `yhHcB0iH0d1XzPO/CFd3ow`。M5 は純正表示済み | 要 |
