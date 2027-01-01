@@ -26,13 +26,13 @@ enum DesiredStateStore {
         URL.documentsDirectory.appendingPathComponent("DesiredState.plist")
     }
 
-    /// 最後に Gestalt+ で適用した MobileGestalt 全体を希望状態として保存する。
+    /// 最後に Gestalt+ で適用した CacheExtra だけを希望状態として保存する。
+    /// 対策版 2.2.6: CacheData（スロット）は保存しない（全体書き戻しの
+    /// 材料にしないため）。掃除もしない。
     static func save(candidate: NSDictionary) {
-        guard let raw = try? PropertyListSerialization.data(
-            fromPropertyList: candidate, format: .binary, options: 0) else { return }
-        // 掃除対象キーを希望状態に残すと「戻っている」判定が永久に
-        // 消えず自動再適用が毎回走るため、保存時にも同じ掃除をする。
-        let data = mgSanitizedForRebootPersistence(raw)
+        guard let extra = candidate["CacheExtra"] as? NSDictionary,
+              let data = try? PropertyListSerialization.data(
+                fromPropertyList: ["CacheExtra": extra], format: .binary, options: 0) else { return }
         try? data.write(to: fileURL, options: .atomic)
         mgExcludeFromCloudBackup(fileURL)
     }
@@ -68,27 +68,10 @@ enum DesiredStateStore {
         return reverted.sorted()
     }
 
-    /// 希望状態の CacheData（スロット）と実機が食い違うか（2.2.3）。
-    /// 純正再起動でキャッシュが再構築されるとスロットも戻るため、
-    /// CacheExtra だけでなくこちらも戻り検出の対象にする。
-    static func cacheDataReverted(live: NSDictionary) -> Bool {
-        guard let desired = load(),
-              let desiredCache = desired["CacheData"] as? Data,
-              let liveCache = live["CacheData"] as? Data,
-              desiredCache.count == liveCache.count else {
-            return false
-        }
-        return desiredCache != liveCache
-    }
-
-    /// 現在の実機状態へ希望状態の CacheExtra をマージした候補を作る。
-    /// includeCacheData=true（再起動後の再適用）では希望状態の
-    /// CacheData スロットも戻す。書き込み時の validateTransition が
-    /// 許可オフセット外の差分を弾くため、元々 Gestalt+ で書いた
-    /// スロット差分だけが通る。プロファイル適用では従来どおり
-    /// 実機 CacheData を維持する。
-    static func mergedCandidate(live: NSDictionary,
-                                includeCacheData: Bool = false) -> NSMutableDictionary? {
+    /// 現在の実機状態へ、希望状態との差分キーだけを反映した候補を作る。
+    /// 対策版 2.2.6: CacheData は一切触らない。希望状態に無いキーは
+    /// 消さない（全体書き戻しをしない）。手動再適用専用。
+    static func mergedCandidate(live: NSDictionary) -> NSMutableDictionary? {
         guard let desired = load(),
               let desiredExtra = desired["CacheExtra"] as? NSDictionary,
               let liveData = try? PropertyListSerialization.data(
@@ -99,15 +82,13 @@ enum DesiredStateStore {
               let candidateExtra = candidate["CacheExtra"] as? NSMutableDictionary else {
             return nil
         }
+        let liveExtra = live["CacheExtra"] as? NSDictionary ?? NSDictionary()
         for key in desiredExtra.allKeys {
             guard let k = key as? String else { continue }
-            candidateExtra[k] = desiredExtra[k]
-        }
-        if includeCacheData,
-           let desiredCache = desired["CacheData"] as? Data,
-           let liveCache = live["CacheData"] as? Data,
-           desiredCache.count == liveCache.count {
-            candidate["CacheData"] = desiredCache
+            if liveExtra[k] == nil
+                || !mgPlistValuesEqual(liveExtra[k], desiredExtra[k]) {
+                candidateExtra[k] = desiredExtra[k]
+            }
         }
         return candidate
     }
@@ -149,19 +130,12 @@ enum DesiredStateStore {
                 mergedExtra.removeObject(forKey: key)
             }
         }
-        // CacheData（バイナリスロット）: candidate が変更していて
-        // live も baseline から変わっていたら競合。live が baseline と
-        // 同じなら candidate の CacheData を採用する。
+        // 対策版 2.2.6: CacheData（スロット）の変更は競合として中止する。
+        // スロット書き込みは事故対策で全廃した。
         let baseCache = baseline["CacheData"] as? Data
         let candCache = candidate["CacheData"] as? Data
-        let liveCache = live["CacheData"] as? Data
         if candCache != baseCache {
-            if liveCache != baseCache {
-                return nil
-            }
-            if let candCache {
-                merged["CacheData"] = candCache
-            }
+            return nil
         }
         return merged
     }
