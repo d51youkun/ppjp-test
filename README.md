@@ -1,6 +1,6 @@
 # Gestalt+（ゲシュタルトプラス）
 
-> **⚠️ 事故と対策版 2.2.6 について**
+> **⚠️ 事故と実験版 2.2.7 について**
 > 2.2.4／2.2.5 で、実機がアクティベーションロック画面へ飛ばされ、
 > リカバリーモードでの強制復元が必要になる重大事故が起きました。
 > 2.2.4／2.2.5 は使用禁止です。原因最有力は書き込み直前の「掃除」
@@ -8,7 +8,14 @@
 > 書き戻す自動再適用です。対策版 2.2.6 では、掃除・自動再適用・
 > 希望状態の全体書き戻し・CacheData スロット書き込みを全廃し、
 > 起動時は読み取り専用、想定外差分があれば書き込み中止にしました。
-> ただし「安全」とは断定しません。適用は自己責任、バックアップ必須です。
+> 実験版 2.2.7 は 2.2.6 を土台に、シャッター音3スロットだけを
+> 他と完全に分離した単独トグル（危険項目解錠＋二重確認＋差分
+> プレビュー＋スナップショット＋読回検証＋ロールバック）で
+> 単独適用できるようにした手元渡し実験版です。アプリソースは
+> 2.2.6 のままで、2.2.7 はソースに載せていません。
+> 前回アクティベーションロックに飛ばされリカバリーモード強制復元が
+> 必要になった。バックアップ必須。再発の可能性あり。
+> 「安全」とは断定しません。適用は自己責任です。
 
 iPadOS 27.3 Beta 1 に対応明記がありコードが公開されている MobileGestalt 系ツール
 （Erosion 本家／Erosion-CN／GestaltX／GestaltEdit／WorstGestalt／Terrain／M7C10／
@@ -82,6 +89,17 @@ Bundle ID・App Group・純正バックアップは引き継ぎます（上書�
   生成側 archive は正常で、既存項目マージも働いていなかった）。
   2.2.2 で自前 bplist パーサへ差し替え、診断に $top／root キーと
   クラス定義一覧を出すようにした
+- 2.2.7 実験版（build 61、手元渡しのみ・アプリソース未掲載）：
+  2.2.6 対策版を土台に、掃除・自動再適用・全体書き戻しは切った
+  まま、シャッター音3スロット
+  （DeviceSupportsRegionalCameraShutterRelaxation=true、
+  KeyboardMutePreservesRegionalShutterClickBehavior=false、
+  同 LegacyDevices=false）だけを単独トグルで書けるようにした。
+  他の未適用変更がある場合は中止し、希望状態へ保存せず自動
+  再適用もしない。中央ガード mgSafetyGuard226 の例外はこの
+  3スロットだけで、他の CacheData 差分・CacheExtra 同時変更は
+  中止。地域偽装・規制モデル・Supervised Mode 不触。実効性・
+  再起動後の維持・アクティベーションへの影響は実機未確認。
 - 2.2.6 対策版：上記事故を受け、掃除・自動再適用・全体書き戻し・
   スロット書き込みを全廃。シャッター音無効化と CarPlay 強め2は
   利用不可、セルラー強め／CarPlay 標準は CacheExtra 分のみ。
@@ -191,7 +209,7 @@ RegionCode J / J/A、iPadOS 27.3 Beta 1（24C5037i）です。
 | 充電上限 | 1 | CacheExtra `37NVydb//GP/GrhuTN+exg` | 要 |
 | 起動音 | 1 | CacheExtra `QHxt+hGLaBPbQJbXiUJX3w` | 要 |
 | Stage Manager | 1 | CacheExtra `qeaj75wk3HF4DwQ8qbIi7g`。M5 は純正対応、OFF 方向は実験的 | 要 |
-| シャッター音無効化 | 1 | 対策版 2.2.6 で削除（事故対策）。地域偽装へも進まない | 利用不可 |
+| シャッター音無効化 | 1 | 実験版 2.2.7 で3スロット単独トグルとして復活（危険項目解錠＋二重確認＋差分プレビュー、他と同時適用不可、地域偽装なし）。アプリソース未掲載 | 要 |
 | 常時表示（AoD） | 1 | CacheExtra `2OOJf1VhaM7NxfRok3HbWQ`＋`j8/Omm6s1lsmTDFsXjsBfA`。焼き付き・電池警告付き | 要 |
 | AoD Vibrancy | 1 | CacheExtra `ykpu7qyhqFweVMKtxNylWA`。AoD 有効時のみ | 要 |
 | Apple Pencil 設定 | 1 | CacheExtra `yhHcB0iH0d1XzPO/CFd3ow`。M5 は純正表示済み | 要 |

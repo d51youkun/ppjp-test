@@ -53,18 +53,19 @@ jobs:
         run: |
           TAG="gestalt-plus-v${VER}"
           NOTES=$(cat <<NOTES
-          Gestalt+ ${VER} 対策版
+          Gestalt+ ${VER} 実験版（手元渡しのみ・アプリソースは 2.2.6 のまま）
 
-          ⚠️ 2.2.4／2.2.5 で実機がアクティベーションロック画面へ飛ばされ、リカバリーモード強制復元が必要になる重大事故が起きました。2.2.4／2.2.5 は使用禁止です。
-          対策版では掃除（スロット一括同期＋純正キー除去）・自動再適用・希望状態の全体書き戻し・CacheData スロット書き込みを全廃し、起動時は読み取り専用、想定外差分があれば書き込み中止にしました。シャッター音無効化と CarPlay 強め2は利用不可です。
-          ただし「安全」とは断定しません。適用は自己責任、必ず事前にバックアップを取ってください。まず開いて何も書き込まれないことだけ確認してください。
+          ⚠️ 前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり。2.2.4／2.2.5 は使用禁止です。
+          土台は対策版 2.2.6 で、掃除（スロット一括同期＋純正キー除去）・自動再適用・希望状態の全体書き戻しは全廃したままです。CacheData スロット書き込みの例外はシャッター音3スロットだけです。
+          シャッター音は他と完全に分離した単独トグルで、他の未適用変更がある場合は中止します。手順：バックアップ→他の未適用変更を0件にする→Misaka26／Nugget 機能画面で危険項目を解錠→シャッター音単独トグル→確認1→差分プレビュー（3スロットのみ）→確認2→スナップショット＋書き込み＋読回検証→冷再起動→消音モードで撮影し、シャッター音・Siri AI・アクティベーションを確認。異常時はワンタップ純正復元かキャッシュ再構築→冷再起動。
+          地域偽装（RegionCode 変更）・規制モデル・Supervised Mode には触れません。希望状態へ保存せず自動再適用もしません。「安全」とは断定しません。実効性は実機未確認です。
           署名は KSign + khoindvn 企業証明書（「証明書 Bundle ID を使う」推奨）、最悪 AppNextStore。
           NOTES
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$IPA" --clobber
           else
-            gh release create "$TAG" "$IPA" --title "Gestalt+ ${VER}" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release create "$TAG" "$IPA" --title "Gestalt+ ${VER} 実験版" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
           gh release view "$TAG" --json url --jq .url | tee release.log
 

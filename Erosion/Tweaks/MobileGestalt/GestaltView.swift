@@ -445,17 +445,17 @@ struct GestaltView: View {
                 }
 
                 Section {
-                    experimentalSlotRuleRow(
-                        title: Bi("日版 / 韩版相机快门静音", "JP / KR Camera Shutter Mute"),
-                        subtitle: "",
-                        infoTitle: L("日韩版相机快门静音（测试特性）"),
-                        infoMessage: MGMsg.expShutterMuteInfo,
-                        rules: [
-                            MGSlotRule(key: MGKey.shutterRelaxation, targetValue: true, required: true),
-                            MGSlotRule(key: MGKey.shutterKeyboardMutePreserve, targetValue: false, required: false),
-                            MGSlotRule(key: MGKey.shutterLegacyMutePreserve, targetValue: false, required: false)
-                        ]
-                    )
+                    // 実験版 2.2.7: シャッター音は他と完全に分離した
+                    // 単独トグル（Misaka26／Nugget 機能画面）からのみ
+                    // 適用する。ここには重複トグルを置かない。
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("シャッター音無効化（実験）は単独トグル画面から",
+                              systemImage: "speaker.slash")
+                            .font(.subheadline.weight(.semibold))
+                        Text("「Misaka26／Nugget 機能」画面のシャッター音単独トグルから、危険項目解錠＋二重確認＋3スロット差分プレビューを経て単独適用してください。この画面の適用・一括適用には含まれません。前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり。")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
 
                     experimentalSlotRuleRow(
                         title: Bi("语音备忘录双麦叠录", "Voice Memos Layered Recording"),

@@ -673,11 +673,179 @@ func mgIsObfuscatedCacheKey(_ key: String) -> Bool {
     return key.allSatisfy { $0.isLetter || $0.isNumber || $0 == "+" || $0 == "/" }
 }
 
-/// 対策版 2.2.6 の中央ガード（事故対策）。
+/// 実験版 2.2.7: シャッター音無効化の単独実験。
+/// 書くのは次の CacheData スロット3件だけ（CacheExtra には書かない）:
+///  - DeviceSupportsRegionalCameraShutterRelaxation = true
+///  - KeyboardMutePreservesRegionalShutterClickBehavior = false
+///  - KeyboardMutePreservesRegionalShutterClickBehaviorForLegacyDevices = false
+/// OFF は純正バックアップの3スロット値へ戻す。地域偽装（RegionCode
+/// 変更）・規制モデル・Supervised Mode には触れない。他の希望状態
+/// キーと同時適用せず、希望状態プロファイルへも保存しない
+/// （自動再適用の材料にしない）。掃除・自動再適用・全体書き戻しは
+/// 2.2.6 対策版のまま全廃を維持する。
+enum MGShutterExperiment {
+    static let riskText = "前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり"
+    static let rules: [(key: String, name: String, target: Bool)] = [
+        (MGKey.shutterRelaxation,
+         "DeviceSupportsRegionalCameraShutterRelaxation", true),
+        (MGKey.shutterKeyboardMutePreserve,
+         "KeyboardMutePreservesRegionalShutterClickBehavior", false),
+        (MGKey.shutterLegacyMutePreserve,
+         "KeyboardMutePreservesRegionalShutterClickBehaviorForLegacyDevices", false)
+    ]
+
+    struct Prepared {
+        let candidate: NSMutableDictionary
+        let diffs: [MGDiffItem]
+        let changedCount: Int
+    }
+
+    /// 純正バックアップ側の3スロット値。検証できない場合は nil。
+    static func factoryValues(layout: MGCacheDataLayout) -> [String: Bool]? {
+        guard let factory = NSDictionary(contentsOf: MGURL.savedGestaltURL),
+              case .success(let factoryData) = layout.validatePlist(factory) else {
+            return nil
+        }
+        var values: [String: Bool] = [:]
+        for rule in rules {
+            guard let slotIdx = layout.featureSlotIndices[rule.key],
+                  layout.validateSingleBooleanSlot(slotIdx, in: factoryData) else {
+                return nil
+            }
+            values[rule.key] = factoryData[slotIdx * 8] == 1
+        }
+        return values
+    }
+
+    static func currentValues(live: NSDictionary) -> [String: Bool]? {
+        guard case .success((let layout, let data)) =
+                MGCacheDataCoordinator.shared.resolveValidated(for: live) else {
+            return nil
+        }
+        var values: [String: Bool] = [:]
+        for rule in rules {
+            guard let slotIdx = layout.featureSlotIndices[rule.key],
+                  layout.validateSingleBooleanSlot(slotIdx, in: data) else {
+                return nil
+            }
+            values[rule.key] = data[slotIdx * 8] == 1
+        }
+        return values
+    }
+
+    static func isEnabled(live: NSDictionary) -> Bool? {
+        guard let values = currentValues(live: live) else { return nil }
+        return rules.allSatisfy { values[$0.key] == $0.target }
+    }
+
+    static func diagnosticLines(live: NSDictionary) -> [String] {
+        let current = currentValues(live: live)
+        var factory: [String: Bool]? = nil
+        if case .success((let layout, _)) =
+            MGCacheDataCoordinator.shared.resolveValidated(for: live) {
+            factory = factoryValues(layout: layout)
+        }
+        var lines = rules.map { rule in
+            let cur = current?[rule.key].map { $0 ? "true" : "false" } ?? "解決不可"
+            let og = factory?[rule.key].map { $0 ? "true" : "false" } ?? "不明"
+            return "\(rule.name): 現在=\(cur) 純正=\(og) 目標=\(rule.target)"
+        }
+        let extra = live["CacheExtra"] as? NSDictionary
+        let region = extra?[MGKey.regionCode] as? String ?? "なし"
+        let sysconfig = extra?[MGKey.regionSysconfig] as? String ?? "なし"
+        lines.append("RegionCode=\(region) / RegionInfoFromSysconfig=\(sysconfig)（変更しません）")
+        return lines
+    }
+
+    /// 現在の実機状態から、3スロットだけを変えた候補を作る。
+    /// CacheExtra・トップレベル項目・他の CacheData バイトは不変。
+    /// 想定外差分が1件でもあれば中止理由を返す。
+    static func prepare(live: NSDictionary, enabled: Bool) -> (Prepared?, String?) {
+        let layout: MGCacheDataLayout
+        let liveData: Data
+        switch MGCacheDataCoordinator.shared.resolveValidated(for: live) {
+        case .success((let resolvedLayout, let resolvedData)):
+            layout = resolvedLayout
+            liveData = resolvedData
+        case .failure(let err):
+            return (nil, "シャッター音スロットを解決できないため中止しました: \(err.localizedDescription)")
+        }
+        guard let factory = factoryValues(layout: layout) else {
+            return (nil, "純正バックアップのシャッター音3スロットを検証できないため中止しました。先に純正バックアップの状態を確認してください")
+        }
+        var slotIndices: [String: Int] = [:]
+        for rule in rules {
+            guard let slotIdx = layout.featureSlotIndices[rule.key],
+                  layout.validateSingleBooleanSlot(slotIdx, in: liveData) else {
+                return (nil, "シャッター音スロット（\(rule.name)）を解決・検証できないため中止しました。3スロット全部が揃わない場合は書きません")
+            }
+            slotIndices[rule.key] = slotIdx
+        }
+        guard Set(slotIndices.values).count == rules.count else {
+            return (nil, "シャッター音3スロットの解決先が重複しているため中止しました")
+        }
+        guard let livePlistData = try? PropertyListSerialization.data(
+                fromPropertyList: live, format: .binary, options: 0),
+              let candidate = (try? PropertyListSerialization.propertyList(
+                from: livePlistData, options: [.mutableContainersAndLeaves],
+                format: nil)) as? NSMutableDictionary else {
+            return (nil, "シャッター音の書き込み候補を作れなかったため中止しました")
+        }
+        var candidateData = liveData
+        var diffs: [MGDiffItem] = []
+        var changedCount = 0
+        for rule in rules {
+            let slotIdx = slotIndices[rule.key]!
+            let before = liveData[slotIdx * 8] == 1
+            let after = enabled ? rule.target : (factory[rule.key] ?? before)
+            candidateData[slotIdx * 8] = after ? 1 : 0
+            if before != after { changedCount += 1 }
+            diffs.append(MGDiffItem(
+                id: "ShutterExperiment.\(rule.key)",
+                label: rule.name,
+                keyPath: "CacheData スロット \(slotIdx) · \(rule.key)",
+                beforeText: before ? "true" : "false",
+                afterText: after ? "true" : "false"))
+        }
+        candidate["CacheData"] = candidateData
+        // 差分が3スロットだけであることを候補段階でも全数確認する。
+        let allowedOffsets = Set(slotIndices.values.map { $0 * 8 })
+        for idx in liveData.indices where liveData[idx] != candidateData[idx] {
+            guard allowedOffsets.contains(idx) else {
+                return (nil, "シャッター音3スロット以外の CacheData 差分（オフセット 0x\(String(idx, radix: 16, uppercase: true))）が混ざったため中止しました")
+            }
+        }
+        guard mgPlistValuesEqual(live["CacheExtra"], candidate["CacheExtra"]) else {
+            return (nil, "CacheExtra の差分が混ざったため中止しました。シャッター音は単独適用のみです")
+        }
+        let computed = mgComputeDiff(from: live, to: candidate)
+        let allowedIDs: Set<String> = [
+            "CacheData.shutter-relax-slot",
+            "CacheData.shutter-kb-mute-slot",
+            "CacheData.shutter-legacy-mute-slot"
+        ]
+        if let unexpected = computed.first(where: { !allowedIDs.contains($0.id) }) {
+            return (nil, "シャッター音3スロット以外の差分（\(unexpected.label)）が混ざったため中止しました")
+        }
+        if let guardReason = mgSafetyGuard226(live: live, target: candidate) {
+            return (nil, guardReason)
+        }
+        return (Prepared(candidate: candidate, diffs: diffs,
+                         changedCount: changedCount), nil)
+    }
+}
+
+/// 対策版 2.2.6 の中央ガード（事故対策）。実験版 2.2.7 でも維持し、
+/// 例外はシャッター音3スロットだけに限る。
 /// 2.2.4 の掃除一般化（スロット一括同期＋純正キー除去）が
 /// アクティベーション校验落ちの最有力原因のため、掃除は全廃した。
 /// 代わりに書き込み直前に「想定外の差分」を検出したら中止する:
-///  - CacheData（スロット）の差分は一切書かない
+///  - CacheData（スロット）の差分は、シャッター音3スロットの
+///    値バイトだけを例外許可し、それ以外は一切書かない
+///  - シャッター音の差分がある書き込みでは CacheExtra を含む
+///    他の項目を一切変更しない（単独適用のみ）
+///  - シャッター音3スロットの到達値は「目標値一式」か
+///    「純正バックアップ値一式」のどちらかだけを許可する
 ///  - CacheExtra 以外のトップレベル項目は変更しない
 ///  - 純正バックアップにあるキーは削除しない
 ///  - 危険キー（RegionInfo 等）の追加・変更はしない
@@ -694,14 +862,63 @@ func mgSafetyGuard226(live: NSDictionary, target: NSDictionary) -> String? {
     let liveCache = live["CacheData"] as? Data
     let targetCache = target["CacheData"] as? Data
     if liveCache != targetCache {
-        return "対策版ガード: CacheData（スロット）の変更が含まれているため書き込みを中止しました。スロット書き込みは事故対策で無効化されています"
+        // 実験版 2.2.7 の唯一の例外: シャッター音3スロットだけ。
+        // 他の CacheData 差分・CacheExtra 同時変更・到達値が
+        // 目標一式／純正一式でない場合は従来通り中止する。
+        guard let liveCache, let targetCache,
+              liveCache.count == targetCache.count else {
+            return "対策版ガード: CacheData の長さが変わる変更が含まれているため書き込みを中止しました"
+        }
+        guard mgPlistValuesEqual(live["CacheExtra"], target["CacheExtra"]) else {
+            return "対策版ガード: シャッター音実験は単独適用のみです。CacheExtra の同時変更が含まれているため書き込みを中止しました"
+        }
+        let layout: MGCacheDataLayout
+        switch MGCacheDataCoordinator.shared.resolveValidated(for: live) {
+        case .success((let resolvedLayout, _)):
+            layout = resolvedLayout
+        case .failure(let err):
+            return "対策版ガード: CacheData スロットを解決できないため書き込みを中止しました（\(err.localizedDescription)）"
+        }
+        guard case .success = layout.validatePlist(target) else {
+            return "対策版ガード: 書き込み候補の CacheData 検証に失敗したため中止しました"
+        }
+        guard let factoryValues = MGShutterExperiment.factoryValues(layout: layout) else {
+            return "対策版ガード: 純正バックアップのシャッター音3スロットを検証できないため書き込みを中止しました"
+        }
+        var allowedOffsets: [Int: (key: String, slotIdx: Int)] = [:]
+        for rule in MGShutterExperiment.rules {
+            guard let slotIdx = layout.featureSlotIndices[rule.key],
+                  layout.validateSingleBooleanSlot(slotIdx, in: liveCache),
+                  layout.validateSingleBooleanSlot(slotIdx, in: targetCache) else {
+                return "対策版ガード: シャッター音スロット（\(rule.name)）を検証できないため書き込みを中止しました"
+            }
+            allowedOffsets[slotIdx * 8] = (rule.key, slotIdx)
+        }
+        guard allowedOffsets.count == MGShutterExperiment.rules.count else {
+            return "対策版ガード: シャッター音3スロットの解決先が重複しているため書き込みを中止しました"
+        }
+        for idx in liveCache.indices where liveCache[idx] != targetCache[idx] {
+            guard allowedOffsets[idx] != nil else {
+                return "対策版ガード: シャッター音3スロット以外の CacheData 差分（オフセット 0x\(String(idx, radix: 16, uppercase: true))）が含まれているため書き込みを中止しました。シャッター音以外のスロット書き込みは事故対策で無効化されています"
+            }
+        }
+        let targetValues = MGShutterExperiment.rules.map { rule -> Bool in
+            let slotIdx = layout.featureSlotIndices[rule.key]!
+            return targetCache[slotIdx * 8] == 1
+        }
+        let onValues = MGShutterExperiment.rules.map { $0.target }
+        let factoryTuple = MGShutterExperiment.rules.map { factoryValues[$0.key] ?? false }
+        guard targetValues == onValues || targetValues == factoryTuple else {
+            return "対策版ガード: シャッター音3スロットの到達値が目標一式（true / false / false）でも純正一式でもないため書き込みを中止しました"
+        }
     }
     let liveKeys = Set(live.allKeys.compactMap { $0 as? String })
     let targetKeys = Set(target.allKeys.compactMap { $0 as? String })
     if liveKeys != targetKeys {
         return "対策版ガード: トップレベル項目の追加・削除が含まれているため書き込みを中止しました"
     }
-    for key in liveKeys where key != "CacheExtra" {
+    // CacheData は上のシャッター音3スロット例外検証済み分だけ通す。
+    for key in liveKeys where key != "CacheExtra" && key != "CacheData" {
         if !mgPlistValuesEqual(live[key], target[key]) {
             return "対策版ガード: CacheExtra 以外の項目（\(key)）の変更が含まれているため書き込みを中止しました"
         }

@@ -58,6 +58,14 @@ struct FeatureCatalogView: View {
     @State private var selectedRegionCode = ""
     @State private var pendingRegionCode: String?
     @State private var showRegionConfirm = false
+    /// 実験版 2.2.7: シャッター音単独実験の確認フロー状態。
+    /// トグル操作では書き込まず、危険項目解錠→確認1→差分プレビュー
+    /// （3スロットのみ）→確認2→スナップショット→書き込みの順。
+    @State private var shutterPreparedPayload: ShutterDiffPayload? = nil
+    @State private var shutterDiffPayload: ShutterDiffPayload? = nil
+    @State private var showShutterConfirm1 = false
+    @State private var showShutterConfirm2 = false
+    @State private var shutterRefreshTick = 0
 
     private static let regionCountries: [(name: String, code: String)] = [
         ("アメリカ", "LL"), ("日本", "J"), ("中国", "CH"), ("香港", "ZP"),
@@ -71,6 +79,13 @@ struct FeatureCatalogView: View {
         let id = UUID()
         let diffs: [MGDiffItem]
         let candidate: NSMutableDictionary
+    }
+
+    private struct ShutterDiffPayload: Identifiable {
+        let id = UUID()
+        let enabled: Bool
+        let diffs: [MGDiffItem]
+        let changedCount: Int
     }
 
     private var isPadDevice: Bool { machineName().contains("iPad") }
@@ -156,6 +171,73 @@ struct FeatureCatalogView: View {
             }
         } message: {
             Text("日本版（J／A）で地域を海外版へ変更すると、Siri AI が旧 Apple Intelligence 表示に落ちた実例があります。規制モデルは変更しません。異常時は「純正へ戻す」かワンタップ復元／キャッシュ再構築で戻してください。反映には冷再起動（電源オフ→オン）が必要です。")
+        }
+        .alert("シャッター音実験を適用しますか？（確認 1／2）",
+               isPresented: $showShutterConfirm1) {
+            Button("キャンセル", role: .cancel) { shutterPreparedPayload = nil }
+            Button("差分プレビューを見る", role: .destructive) {
+                shutterDiffPayload = shutterPreparedPayload
+                shutterPreparedPayload = nil
+            }
+        } message: {
+            Text("\(MGShutterExperiment.riskText)。\n\n書き換えるのはシャッター音3スロットだけです（DeviceSupportsRegionalCameraShutterRelaxation=true / KeyboardMutePreservesRegionalShutterClickBehavior=false / 同 LegacyDevices=false。OFF の場合は純正バックアップの3スロット値へ戻します）。CacheExtra・地域（RegionCode）・規制モデル・Supervised Mode には触れません。他の未適用変更と同時適用はしません。")
+        }
+        .sheet(item: $shutterDiffPayload) { payload in
+            NavigationStack {
+                List {
+                    Section {
+                        ForEach(payload.diffs) { item in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(item.label)
+                                    .font(.subheadline.weight(.semibold))
+                                Text(item.keyPath)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                Text("変更前：\(item.beforeText)")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                Text("変更後：\(item.afterText)\(item.beforeText == item.afterText ? "（変更なし）" : "")")
+                                    .font(.system(.caption, design: .monospaced).weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    } header: {
+                        Text("シャッター音3スロットのみ（全3件・変更\(payload.changedCount)件）")
+                    } footer: {
+                        Text("この3スロット以外の差分が混ざった場合は、書き込み直前の中央ガードで中止します。「最終確認へ進む」のあと、もう一度確認してから、適用前スナップショット保存→原位書き込み→読回検証の順で書きます。検証に失敗した場合は自動で変更前へ戻します。希望状態プロファイルへは保存せず、自動再適用もしません。")
+                    }
+                }
+                .navigationTitle("シャッター音の差分プレビュー")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("キャンセル") { shutterDiffPayload = nil }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("最終確認へ進む") {
+                            shutterPreparedPayload = payload
+                            shutterDiffPayload = nil
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                                showShutterConfirm2 = true
+                            }
+                        }
+                        .fontWeight(.semibold)
+                    }
+                }
+            }
+        }
+        .alert("本当に書き込みますか？（確認 2／2）",
+               isPresented: $showShutterConfirm2) {
+            Button("キャンセル", role: .cancel) { shutterPreparedPayload = nil }
+            Button("スナップショットを取って書き込む", role: .destructive) {
+                if let payload = shutterPreparedPayload {
+                    shutterPreparedPayload = nil
+                    commitShutter(payload)
+                }
+            }
+        } message: {
+            Text("\(MGShutterExperiment.riskText)。\n\n適用直前に実機状態を読み直し、差分がプレビューと一致し、他の未適用変更が無い場合だけ書きます。異常時はこの画面の「ワンタップで純正へ復元」か「クリアしてキャッシュを再構築」→冷再起動で戻してください。")
         }
         .onAppear { loadIfNeeded() }
     }
@@ -363,18 +445,251 @@ struct FeatureCatalogView: View {
         }
     }
 
-    /// シャッター音無効化は対策版 2.2.6 で削除（事故対策）。
-    /// 実験スロット3件への書き込みがアクティベーション不能事故の
-    /// 複合要因の可能性があり、地域偽装へも進まない。
+    /// 実験版 2.2.7: シャッター音無効化は他と完全に分離した単独
+    /// トグル。ステージング（右上の「適用」・一括適用）には乗せず、
+    /// 危険項目解錠＋二重確認＋3スロット差分プレビューを経た場合
+    /// だけ、その場で単独書き込みする。希望状態へ保存しない。
     private var shutterMuteRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("シャッター音無効化：利用不可（事故対策で無効化）",
-                  systemImage: "speaker.slash")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text("2.2.5 の実験スロット方式は、アクティベーション不能事故の複合要因の可能性があるため削除しました。地域偽装（RegionCode 変更）へも進みません（Siri AI 劣化の実例があるため）。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        let _ = shutterRefreshTick
+        let live = PendingApply.liveDict()
+        let enabled = live.flatMap { MGShutterExperiment.isEnabled(live: $0) }
+        let binding = Binding<Bool>(
+            get: { enabled ?? false },
+            set: { newValue in requestShutter(enabled: newValue) }
+        )
+        return VStack(alignment: .leading, spacing: 8) {
+            PlainToggle(
+                "シャッター音無効化（実験・単独適用）",
+                subtitle: dangerUnlock
+                    ? "3スロットだけを単独で書き換えます。右上の「適用」や一括適用には含まれません。\(MGShutterExperiment.riskText)"
+                    : "ガード中：下の「危険項目の解錠」を ON にした場合のみ変更できます。\(MGShutterExperiment.riskText)",
+                infoType: .warning,
+                infoTitle: "シャッター音無効化（実験）について",
+                infoMessage: "\(MGShutterExperiment.riskText)。\n\n内容は3スロットだけです。DeviceSupportsRegionalCameraShutterRelaxation=true、KeyboardMutePreservesRegionalShutterClickBehavior=false、同 LegacyDevices=false。OFF は純正バックアップの3スロット値へ戻します。CacheExtra・地域（RegionCode）・規制モデル・Supervised Mode には触れません。掃除・自動再適用・全体書き戻しは全廃したままです。\n\n手順：他の未適用変更を全部片付ける→危険項目を解錠→このトグル→確認1→差分プレビュー（3スロットのみ）→確認2→書き込み→冷再起動（電源オフ→オン）→消音モードで撮影してシャッター音と Siri AI・アクティベーションを確認。異常時は「ワンタップで純正へ復元」か「クリアしてキャッシュを再構築」→冷再起動。効くかどうかは実機未確認で、安全とも断定しません。",
+                isOn: binding
+            )
+            .disabled(!hasWriteAccess || !hasLoaded || enabled == nil)
+            if enabled == nil {
+                Text("シャッター音3スロットを解決できないため利用不可です（実機のシステムライブラリとキャッシュの検証に失敗）。")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            if let live {
+                Text(MGShutterExperiment.diagnosticLines(live: live).joined(separator: "\n"))
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Button {
+                    UIPasteboard.general.string =
+                        "Gestalt+ シャッター音診断（2.2.7 実験版）\n" +
+                        MGShutterExperiment.diagnosticLines(live: live).joined(separator: "\n")
+                    Haptic.shared.notify(.success)
+                } label: {
+                    Label("シャッター音診断をコピー", systemImage: "doc.on.doc")
+                        .font(.caption)
+                }
+            }
+            Button {
+                promptFactoryRestore()
+            } label: {
+                Label("純正へ復元（シャッター音も純正へ戻ります）",
+                      systemImage: "arrow.counterclockwise.shield")
+                    .font(.caption)
+            }
+            .disabled(!hasWriteAccess)
+        }
+    }
+
+    /// シャッター音以外の未適用変更があれば理由を返す（単独適用の前提）。
+    private func shutterOtherPendingReason() -> String? {
+        if PendingApply.statusBarHasPending() {
+            return "ステータスバーの未適用変更があります"
+        }
+        let gestaltDiffs = PendingApply.gestaltPendingDiffs()
+        if !gestaltDiffs.isEmpty {
+            return "Gestalt の未適用変更が\(gestaltDiffs.count)件あります（\(gestaltDiffs.prefix(5).map { $0.label }.joined(separator: "、"))）"
+        }
+        if !selectedRegionCode.isEmpty || deviceNameEnabled
+            || dynamicIslandSubtype != 0 || dynamicIslandStrong {
+            return "地域選択・機種名・Dynamic Island 位置調整の未適用選択があります"
+        }
+        do {
+            let candidate = try buildCandidate()
+            let diffs = mgComputeDiff(from: baselineDict, to: candidate)
+            if !diffs.isEmpty {
+                return "この画面の未適用変更が\(diffs.count)件あります（\(diffs.prefix(5).map { $0.label }.joined(separator: "、"))）"
+            }
+        } catch {
+            return "未適用変更の確認に失敗しました（\(error.localizedDescription)）"
+        }
+        if let live = PendingApply.liveDict() {
+            let reverted = DesiredStateStore.revertedKeys(live: live)
+            if !reverted.isEmpty {
+                return "希望状態と食い違う（戻っている）項目が\(reverted.count)件あります"
+            }
+        }
+        return nil
+    }
+
+    private func requestShutter(enabled: Bool) {
+        guard dangerUnlock else {
+            Alertinator.shared.alert(
+                title: "危険項目の解錠が必要です",
+                body: "シャッター音実験は、下の「危険項目の解錠」を ON にした場合のみ変更できます。\(MGShutterExperiment.riskText)。")
+            return
+        }
+        guard hasWriteAccess, hasLoaded else {
+            Alertinator.shared.alert(
+                title: "書き込みできません",
+                body: "MobileGestalt への書き込み認可と読み込みが完了してから試してください。")
+            return
+        }
+        if let reason = shutterOtherPendingReason() {
+            Alertinator.shared.alert(
+                title: "他の未適用変更があるため中止しました",
+                body: "\(reason)。シャッター音は他の希望状態キーと同時適用しません。先に未適用変更を適用するか取り消して、未適用が0件になってから単独で試してください。")
+            return
+        }
+        guard let live = PendingApply.liveDict() else {
+            Alertinator.shared.alert(
+                title: "実機状態を読めません",
+                body: "MobileGestalt を読み直せなかったため中止しました。")
+            return
+        }
+        let (prepared, error) = MGShutterExperiment.prepare(live: live, enabled: enabled)
+        guard let prepared else {
+            Alertinator.shared.alert(
+                title: "シャッター音実験を中止しました",
+                body: error ?? "候補を作れませんでした。")
+            return
+        }
+        guard prepared.changedCount > 0 else {
+            Alertinator.shared.alert(
+                title: "変更はありません",
+                body: enabled
+                    ? "シャッター音3スロットは既に目標値（true / false / false）です。書き込みません。"
+                    : "シャッター音3スロットは既に純正バックアップ値です。書き込みません。")
+            return
+        }
+        shutterPreparedPayload = ShutterDiffPayload(
+            enabled: enabled, diffs: prepared.diffs,
+            changedCount: prepared.changedCount)
+        showShutterConfirm1 = true
+    }
+
+    private func commitShutter(_ payload: ShutterDiffPayload) {
+        // 適用直前に全前提を再確認する（プレビュー後に状態が
+        // 変わっていたら書かない）。
+        guard dangerUnlock else {
+            Alertinator.shared.alert(
+                title: "危険項目の解錠が外れているため中止しました",
+                body: "解錠し直して、最初から試してください。")
+            return
+        }
+        if let reason = shutterOtherPendingReason() {
+            Alertinator.shared.alert(
+                title: "他の未適用変更があるため中止しました",
+                body: "\(reason)。シャッター音は単独適用のみです。")
+            return
+        }
+        guard let liveBytes = try? Data(contentsOf: MGURL.fsGestaltURL),
+              let live = (try? PropertyListSerialization.propertyList(
+                from: liveBytes, options: [], format: nil)) as? NSDictionary else {
+            Alertinator.shared.alert(
+                title: "実機状態を読めません",
+                body: "MobileGestalt を読み直せなかったため中止しました。")
+            return
+        }
+        let (prepared, error) = MGShutterExperiment.prepare(
+            live: live, enabled: payload.enabled)
+        guard let prepared else {
+            Alertinator.shared.alert(
+                title: "シャッター音実験を中止しました",
+                body: error ?? "候補を作れませんでした。")
+            return
+        }
+        let previewSignature = payload.diffs.map {
+            "\($0.label)|\($0.beforeText)|\($0.afterText)"
+        }
+        let freshSignature = prepared.diffs.map {
+            "\($0.label)|\($0.beforeText)|\($0.afterText)"
+        }
+        guard previewSignature == freshSignature, prepared.changedCount > 0 else {
+            Alertinator.shared.alert(
+                title: "プレビュー後に状態が変わったため中止しました",
+                body: "差分がプレビューと一致しません。最初から試して、新しい差分プレビューを確認してください。")
+            hasLoaded = false
+            loadDict()
+            shutterRefreshTick += 1
+            return
+        }
+        // 適用前スナップショット（専用ファイル＋読回照合）。
+        // mgWriteDetailed 側でも PreApplyGestalt.plist へ保存され、
+        // 読回検証失敗時は自動ロールバックされる。
+        let snapshotURL = URL.documentsDirectory
+            .appendingPathComponent("ShutterPreApplyGestalt.plist")
+        do {
+            try liveBytes.write(to: snapshotURL, options: .atomic)
+            mgExcludeFromCloudBackup(snapshotURL)
+            guard (try? Data(contentsOf: snapshotURL)) == liveBytes else {
+                throw NSError(domain: "Erosion.Shutter", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "スナップショットの読回照合に失敗しました"])
+            }
+        } catch {
+            Alertinator.shared.alert(
+                title: "スナップショットを保存できないため中止しました",
+                body: error.localizedDescription)
+            return
+        }
+        Task {
+            _ = await wq.grantAccessAsync(
+                path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+            await MainActor.run {
+                do {
+                    let data = try PropertyListSerialization.data(
+                        fromPropertyList: prepared.candidate,
+                        format: .binary, options: 0)
+                    let res = mgWriteDetailed(data)
+                    guard res.0 else {
+                        throw NSError(domain: "Erosion.Shutter", code: 2,
+                                      userInfo: [NSLocalizedDescriptionKey: res.1])
+                    }
+                    // 読回検証（mgWriteDetailed のバイト照合に加え、
+                    // 3スロット値と他項目不変を再確認する）。
+                    guard let fresh = PendingApply.liveDict(),
+                          MGShutterExperiment.isEnabled(live: fresh) == payload.enabled
+                            || (!payload.enabled
+                                && MGShutterExperiment.currentValues(live: fresh) != nil
+                                && MGShutterExperiment.prepare(live: fresh, enabled: false).0?.changedCount == 0),
+                          mgPlistValuesEqual(live["CacheExtra"], fresh["CacheExtra"]),
+                          let liveCache = live["CacheData"] as? Data,
+                          let freshCache = fresh["CacheData"] as? Data,
+                          liveCache.count == freshCache.count else {
+                        // スナップショットへ戻す（3スロットの逆向き
+                        // 差分だけなので中央ガードの例外範囲内）。
+                        let rollback = mgWriteDetailed(liveBytes)
+                        throw NSError(
+                            domain: "Erosion.Shutter", code: 3,
+                            userInfo: [NSLocalizedDescriptionKey:
+                                rollback.0
+                                ? "読回検証に失敗したため、適用前スナップショットへ戻しました。再起動しないで状態を確認してください"
+                                : "読回検証に失敗し、スナップショットへの復旧も失敗しました（\(rollback.1)）。再起動せず、純正復元／キャッシュ再構築の導線を確認してください"])
+                    }
+                    Haptic.shared.play(.soft)
+                    hasLoaded = false
+                    loadDict()
+                    shutterRefreshTick += 1
+                    Alertinator.shared.alert(
+                        title: "シャッター音3スロットを書き込み、読回検証しました",
+                        body: "希望状態プロファイルへは保存していません（自動再適用なし）。反映には冷再起動（電源オフ→オン）が必要です。再起動後は消音モードで撮影してシャッター音、Siri AI、アクティベーション状態を確認してください。異常時は「ワンタップで純正へ復元」か「クリアしてキャッシュを再構築」→冷再起動で戻してください。\(MGShutterExperiment.riskText)。")
+                } catch {
+                    hasLoaded = false
+                    loadDict()
+                    shutterRefreshTick += 1
+                    Alertinator.shared.alert(
+                        title: "シャッター音の書き込みに失敗しました",
+                        body: error.localizedDescription)
+                }
+            }
         }
     }
 
@@ -937,7 +1252,7 @@ struct FeatureCatalogView: View {
     private var guardSection: some View {
         Section {
             Toggle("危険項目の解錠", isOn: $dangerUnlock)
-            Text("ON にすると、内部ストレージ表示・開発者モード・機種偽装・地域選択・Apple Intelligence の変更が可能になります。SiriHub 有効化、Audio Intelligence の強開、Personal Translator の誤 OFF、Internal Settings と Apple Intelligence の競合、地域変更は解錠＋明示選択＋確認アラートを経た場合のみ可能で、規制モデル偽装は解錠しても既存ガードで防ぎます。")
+            Text("ON にすると、内部ストレージ表示・開発者モード・機種偽装・地域選択・Apple Intelligence・シャッター音無効化（実験・単独適用）の変更が可能になります。SiriHub 有効化、Audio Intelligence の強開、Personal Translator の誤 OFF、Internal Settings と Apple Intelligence の競合、地域変更は解錠＋明示選択＋確認アラートを経た場合のみ可能で、規制モデル偽装は解錠しても既存ガードで防ぎます。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if store.isSiriHubConflictActive() {
