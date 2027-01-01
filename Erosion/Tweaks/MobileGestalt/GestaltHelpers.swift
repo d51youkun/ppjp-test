@@ -673,72 +673,58 @@ func mgIsObfuscatedCacheKey(_ key: String) -> Bool {
     return key.allSatisfy { $0.isLetter || $0.isNumber || $0 == "+" || $0 == "/" }
 }
 
-/// 再起動でキャッシュ全体が再構築され編集が全部消える原因候補キーを
-/// 書き込み直前に必ず取り除く（2.2.3、2.2.4 で一般化）。
-/// Erosion-CN 上流の知見では、iOS 27 の非キャッシュキー（RegionInfo 等）
-/// や CacheData スロット専用キーを CacheExtra に注入すると起動時の
-/// キャッシュ合法性校验に落ちて全体がリセットされる。2.2.3 の掃除でも
-/// 実機で消えたため、2.2.4 では固定リストに加えて:
-///  1. 平文キー（難読化形式でないキー）を CacheExtra から除去
-///     （純正バックアップに元々ある平文キーは除く）
-///  2. スロットを持つ Bool キーは CacheData スロットと値を同期
-///     （CacheExtra とスロットの不一致が校验落ちの原因候補のため）
-///  3. スロット専用キー（純正 CacheExtra に無くスロットだけあるキー）は
-///     CacheExtra から除去し、スロット側だけで表現する
-/// 純正復元（allowVerifiedFactoryRestore）では掃除しない。
-func mgSanitizedForRebootPersistence(_ data: Data) -> Data {
-    guard let dict = (try? PropertyListSerialization.propertyList(
-            from: data, options: [.mutableContainersAndLeaves], format: nil))
-            as? NSMutableDictionary,
-          let cacheExtra = dict["CacheExtra"] as? NSMutableDictionary else {
-        return data
+/// 対策版 2.2.6 の中央ガード（事故対策）。
+/// 2.2.4 の掃除一般化（スロット一括同期＋純正キー除去）が
+/// アクティベーション校验落ちの最有力原因のため、掃除は全廃した。
+/// 代わりに書き込み直前に「想定外の差分」を検出したら中止する:
+///  - CacheData（スロット）の差分は一切書かない
+///  - CacheExtra 以外のトップレベル項目は変更しない
+///  - 純正バックアップにあるキーは削除しない
+///  - 危険キー（RegionInfo 等）の追加・変更はしない
+///  - 純正に無い平文キーの追加はしない
+///  - 純正バックアップが無い／検証できない場合は書かない
+/// 戻り値は中止理由（nil なら通過）。
+func mgSafetyGuard226(live: NSDictionary, target: NSDictionary) -> String? {
+    let integrity = mgVerifyOriginalBackupIntegrity()
+    guard integrity.0,
+          let factory = NSDictionary(contentsOf: MGURL.savedGestaltURL),
+          let factoryExtra = factory["CacheExtra"] as? NSDictionary else {
+        return "対策版ガード: 純正バックアップが無いか検証できないため書き込みを中止しました。先に純正バックアップを採取してください（\(integrity.1)）"
     }
-    if raveSupported() {
-        cacheExtra.removeObject(forKey: MGKey.regionInfo)
-        cacheExtra.removeObject(forKey: "0L5PkT61qoH1b/B1USWqjQ")
+    let liveCache = live["CacheData"] as? Data
+    let targetCache = target["CacheData"] as? Data
+    if liveCache != targetCache {
+        return "対策版ガード: CacheData（スロット）の変更が含まれているため書き込みを中止しました。スロット書き込みは事故対策で無効化されています"
     }
-    for conflictKey in ["iyfxmLogGVIaH7aEgqwcIA", "4snMZS8LJkSctKypt2m+xA",
-                        "hiHut/WR+B9Lx/vd0WyeNg", "green-tea", "not-green-tea", "wapi",
-                        "UIParallaxCapability"]
-        + MGKey.advAppIntellKeys + MGKey.mediaHealthAllKeys
-        + MGKey.experimentalCacheSlotKeys {
-        cacheExtra.removeObject(forKey: conflictKey)
+    let liveKeys = Set(live.allKeys.compactMap { $0 as? String })
+    let targetKeys = Set(target.allKeys.compactMap { $0 as? String })
+    if liveKeys != targetKeys {
+        return "対策版ガード: トップレベル項目の追加・削除が含まれているため書き込みを中止しました"
     }
-    // 純正バックアップのキー集合（元々あるキーは平文でも残す）
-    let factoryExtra = NSDictionary(contentsOf: MGURL.savedGestaltURL)?["CacheExtra"] as? NSDictionary
-    let factoryKeys = Set((factoryExtra?.allKeys ?? []).compactMap { $0 as? String })
-    // 1. 平文キーの除去
-    for key in cacheExtra.allKeys.compactMap({ $0 as? String }) {
-        if !mgIsObfuscatedCacheKey(key) && !factoryKeys.contains(key) {
-            cacheExtra.removeObject(forKey: key)
+    for key in liveKeys where key != "CacheExtra" {
+        if !mgPlistValuesEqual(live[key], target[key]) {
+            return "対策版ガード: CacheExtra 以外の項目（\(key)）の変更が含まれているため書き込みを中止しました"
         }
     }
-    // 2+3. スロット同期とスロット専用キーの除去
-    if case .success(let layout) = MGCacheDataLayout.resolveFromLoadedLibrary(),
-       var cacheData = dict["CacheData"] as? Data,
-       cacheData.count == layout.byteCount {
-        var cacheDataChanged = false
-        for key in cacheExtra.allKeys.compactMap({ $0 as? String }) {
-            guard let slotIdx = layout.featureSlotIndices[key],
-                  layout.validateSingleBooleanSlot(slotIdx, in: cacheData),
-                  let num = cacheExtra[key] as? NSNumber,
-                  CFGetTypeID(num) == CFBooleanGetTypeID() else { continue }
-            let want: UInt8 = num.boolValue ? 1 : 0
-            if cacheData[slotIdx * 8] != want {
-                cacheData[slotIdx * 8] = want
-                cacheDataChanged = true
-            }
-            if !factoryKeys.isEmpty && !factoryKeys.contains(key) {
-                // 純正 CacheExtra に無いスロットキー: スロットだけで表現
-                cacheExtra.removeObject(forKey: key)
-            }
-        }
-        if cacheDataChanged {
-            dict["CacheData"] = cacheData
+    let liveExtra = live["CacheExtra"] as? NSDictionary ?? NSDictionary()
+    let targetExtra = target["CacheExtra"] as? NSDictionary ?? NSDictionary()
+    for key in liveExtra.allKeys.compactMap({ $0 as? String }) where targetExtra[key] == nil {
+        if factoryExtra[key] != nil {
+            return "対策版ガード: 純正キー（\(key)）の削除が含まれているため書き込みを中止しました"
         }
     }
-    return (try? PropertyListSerialization.data(
-        fromPropertyList: dict, format: .binary, options: 0)) ?? data
+    for key in targetExtra.allKeys.compactMap({ $0 as? String }) {
+        let changed = liveExtra[key] == nil
+            || !mgPlistValuesEqual(liveExtra[key], targetExtra[key])
+        guard changed else { continue }
+        if mgIsDangerousCacheExtraKey(key) != nil {
+            return "対策版ガード: 危険キー（\(key)）の追加・変更が含まれているため書き込みを中止しました。地域・規制モデルまわりは対策版では変更できません"
+        }
+        if liveExtra[key] == nil && factoryExtra[key] == nil && !mgIsObfuscatedCacheKey(key) {
+            return "対策版ガード: 純正に無い平文キー（\(key)）の追加が含まれているため書き込みを中止しました"
+        }
+    }
+    return nil
 }
 
 /// 永続化診断（2.2.4）: 適用直後と純正再起動後でコピーして比べると、
@@ -797,13 +783,14 @@ func mgPersistenceDiagnosticText() -> String {
     }
     let reverted = DesiredStateStore.revertedKeys(live: dict)
     lines.append("希望状態との差分キー: \(reverted.count) 件\(reverted.isEmpty ? "" : " " + reverted.prefix(30).joined(separator: ", "))")
-    lines.append("CacheData 希望状態と食い違い: \(DesiredStateStore.cacheDataReverted(live: dict) ? "あり" : "なし")")
     lines.append("ステータスバー archive 存在: \(FileManager.default.fileExists(atPath: StatusBarArchive.path))")
     return lines.joined(separator: "\n")
 }
 
 func mgWriteDetailed(_ dataIn: Data, allowVerifiedFactoryRestore: Bool = false) -> (Bool, String) {
-    let data = allowVerifiedFactoryRestore ? dataIn : mgSanitizedForRebootPersistence(dataIn)
+    // 対策版 2.2.6: 掃除（mgSanitizedForRebootPersistence）は全廃。
+    // 候補はそのまま検証し、想定外差分があれば下の中央ガードで中止する。
+    let data = dataIn
     let preCheck = mgValidatePlistData(data)
     guard preCheck.0 else {
         print("(mg) pre-write validation failed: \(preCheck.1)")
@@ -828,9 +815,9 @@ func mgWriteDetailed(_ dataIn: Data, allowVerifiedFactoryRestore: Bool = false) 
                 return (false, targetErr.localizedDescription)
             }
         } else {
-            if case .failure(let cacheErr) = MGCacheDataCoordinator.shared.validateTransition(from: liveDiskDict, to: targetDict) {
-                print("[!] (mg) CacheData pre-write check rejected write: \(cacheErr.localizedDescription)")
-                return (false, cacheErr.localizedDescription)
+            if let guardReason = mgSafetyGuard226(live: liveDiskDict, target: targetDict) {
+                print("[!] (mg) safety guard 2.2.6 rejected write: \(guardReason)")
+                return (false, guardReason)
             }
         }
     }
@@ -840,6 +827,9 @@ func mgWriteDetailed(_ dataIn: Data, allowVerifiedFactoryRestore: Bool = false) 
     mgExcludeFromCloudBackup(MGURL.preApplyGestaltURL)
 
     // Unconditionally enforce safe in-place write (pwrite + tail truncate + F_FULLFSYNC) to preserve Inode & POSIX attributes
+    // 対策版 2.2.6: 中央ガード通過済みのこの経路だけ書き込みを許可する
+    mgGuardedWriteInProgress = true
+    defer { mgGuardedWriteInProgress = false }
     let res = writeFileAtomically(data, to: MGURL.fsGestaltURL)
     if !res.0 {
         print("(mg) write failed: \(res.1)")
