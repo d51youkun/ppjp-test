@@ -1067,7 +1067,7 @@ struct GestaltView: View {
         } else {
             PlainToggle(
                 title,
-                subtitle: canModify ? subtitle : Bi("当前系统不支持", "Unavailable on this OS"),
+                subtitle: canModify ? subtitle : "利用不可（事故対策で無効化：CacheData スロット書き込み全廃）",
                 infoType: .info,
                 infoTitle: infoTitle,
                 infoMessage: infoMessage,
@@ -1100,7 +1100,7 @@ struct GestaltView: View {
         } else {
             PlainToggle(
                 title,
-                subtitle: canModify ? subtitle : Bi("当前系统不支持", "Unavailable on this OS"),
+                subtitle: canModify ? subtitle : "利用不可（事故対策で無効化：CacheData スロット書き込み全廃）",
                 infoType: .info,
                 infoTitle: infoTitle,
                 infoMessage: infoMessage,
