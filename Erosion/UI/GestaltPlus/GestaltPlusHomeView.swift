@@ -334,6 +334,54 @@ struct GestaltPlusHomeView: View {
         }
     }
 
+    private var dashboard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                Image(systemName: "ipad")
+                    .font(.system(size: 40))
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(UIDevice.current.name)")
+                        .font(.headline)
+                    Text("\(machineName()) ・ \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)（\(buildNumber())）")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            Divider()
+            statusRow(
+                title: "アクセス経路",
+                value: isSplorkRouteActive() ? "Splork（hotd0g）" : "worse_query",
+                ok: true)
+            statusRow(
+                title: "App Group",
+                value: group.isEmpty ? "なし（署名で剥がれた可能性）" : group,
+                ok: !group.isEmpty)
+            statusRow(
+                title: "純正バックアップ",
+                value: backupExists ? "保管済み（OriginalGestalt.plist）" : "未採取（初回書き込み前に採取されます）",
+                ok: backupExists)
+            statusRow(
+                title: "書き込み可否",
+                value: isIOS27_3Beta1()
+                    ? "27.3 Beta 1：worse_query 有効（最終対応ビルド）"
+                    : (isSplorkRouteActive() ? "Splork経路で到達範囲のみ" : "到達範囲のみ"),
+                ok: true)
+            if isRunningInLiveContainer() {
+                Label("LiveContainer内で実行中。認可に失敗する場合は独立インストールを推奨します。",
+                      systemImage: "shippingbox")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var backupExists: Bool {
+        FileManager.default.fileExists(atPath: URL.documentsDirectory.appendingPathComponent("OriginalGestalt.plist").path)
+    }
+
     private func statusRow(title: String, value: String, ok: Bool) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
