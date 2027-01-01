@@ -1370,13 +1370,13 @@ struct GestaltView: View {
 
     private func mgCommit(_ mgDictToApply: NSMutableDictionary) {
         do {
-            // 永続化（2.1.1）マージ書き込み: 読み直した実機状態へ
+            // マージ書き込み: 読み直した実機状態へ
             // 自分の差分だけを差し替える。
             var toWrite = mgDictToApply
             if let liveData = try? Data(contentsOf: MGURL.fsGestaltURL),
                let live = (try? PropertyListSerialization.propertyList(
                     from: liveData, options: [], format: nil)) as? NSDictionary {
-                guard let merged = DesiredStateStore.mergeDelta(
+                guard let merged = mgMergeDelta(
                     baseline: mgBaselineDict, candidate: mgDictToApply, live: live) else {
                     Alertinator.shared.alert(
                         title: "他の変更と競合しています",
@@ -1391,7 +1391,6 @@ struct GestaltView: View {
             let res = mgWriteDetailed(data)
             
             if res.0 {
-                DesiredStateStore.save(candidate: toWrite)
                 print("[*] successfully overwrote and verified mobilegestalt!")
                 Haptic.shared.play(.soft)
                 store.mgCurrentDict = mgLoadData()

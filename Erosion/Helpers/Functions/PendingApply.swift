@@ -8,7 +8,7 @@
 //    実機状態の差分を未適用として数える。
 //  - ステータスバー: 設定変更のたびに pending JSON へ保存し、
 //    最後に適用した設定（applied JSON）との差分を未適用とする。
-//  一括適用した状態は希望状態プロファイルへ保存される。
+//  希望状態への保存・再適用は 2.2.8 で全廃した。
 //
 
 import Foundation
@@ -167,7 +167,6 @@ enum PendingApply {
         }
         let res = mgWriteDetailed(data)
         guard res.0 else { return (false, "Gestalt 書き込み失敗: \(res.1)") }
-        DesiredStateStore.save(candidate: candidate)
         if let reloaded = liveDict(),
            let mutable = (try? PropertyListSerialization.propertyList(
                 from: PropertyListSerialization.data(
@@ -226,7 +225,7 @@ enum PendingApply {
     /// 他の未適用選択を全部取り消す（書き込みなし・選択だけ破棄）。
     /// 機能カタログ選択を初期値へ戻し、ステージングを実機状態へ
     /// 同期し、ステータスバー pending を適用済み設定へ戻す。
-    /// MobileGestalt 本体・希望状態には一切触れない。
+    /// MobileGestalt 本体には一切触れない。
     static func discardAllPendingSelections() {
         let defaults = UserDefaults.standard
         defaults.set(false, forKey: "catalogDeviceNameEnabled")
@@ -251,7 +250,7 @@ enum PendingApply {
     // MARK: - 合計
 
     /// ホームの未適用件数も実差分判定に統一する（2.2.8）。
-    /// 希望状態との食い違いは未適用に数えない。
+    /// 
     static func pendingCount() -> Int {
         gestaltPendingDiffs().count
             + catalogSelectionPendingLabels().count

@@ -679,9 +679,8 @@ func mgIsObfuscatedCacheKey(_ key: String) -> Bool {
 ///  - KeyboardMutePreservesRegionalShutterClickBehavior = false
 ///  - KeyboardMutePreservesRegionalShutterClickBehaviorForLegacyDevices = false
 /// OFF は純正バックアップの3スロット値へ戻す。地域偽装（RegionCode
-/// 変更）・規制モデル・Supervised Mode には触れない。他の希望状態
-/// キーと同時適用せず、希望状態プロファイルへも保存しない
-/// （自動再適用の材料にしない）。掃除・自動再適用・全体書き戻しは
+/// 変更）・規制モデル・Supervised Mode には触れない。他の変更と
+/// 同時適用しない。掃除・全体書き戻しは
 /// 2.2.6 対策版のまま全廃を維持する。
 enum MGShutterExperiment {
     static let riskText = "前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり"
@@ -842,7 +841,6 @@ enum MGShutterExperiment {
 /// RegionInfoFromSysconfig・規制モデル（A3357）・Supervised Mode
 /// には触れない。OFF は RegionCode を純正 J へ戻す。
 /// シャッター音3スロットと同時適用禁止（どちらか一方のみ）。
-/// 希望状態プロファイルへ保存せず、自動再適用もしない。
 enum MGRegionPresetExperiment {
     static let riskText = "Siri AI が旧 Apple Intelligence 表示に劣化する実例があります。前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり"
     static let targetCode = "LL"
@@ -1098,66 +1096,6 @@ func mgSafetyGuard226(live: NSDictionary, target: NSDictionary) -> String? {
         }
     }
     return nil
-}
-
-/// 永続化診断（2.2.4）: 適用直後と純正再起動後でコピーして比べると、
-/// ファイル自体が作り直されたか（inode/サイズ/mtime）、キーだけ戻ったか、
-/// スロットだけ戻ったかが切り分けられる。
-func mgPersistenceDiagnosticText() -> String {
-    var lines: [String] = ["Gestalt+ 永続化診断（\(Date().formatted(date: .numeric, time: .standard))）"]
-    let url = MGURL.fsGestaltURL
-    var st = stat()
-    if stat(url.path, &st) == 0 {
-        lines.append("ファイル: \(url.path)")
-        lines.append("inode: \(st.st_ino) サイズ: \(st.st_size) 所有: uid=\(st.st_uid) gid=\(st.st_gid) mode: \(String(st.st_mode & 0o7777, radix: 8))")
-        lines.append("mtime: \(Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec)).formatted(date: .numeric, time: .standard))")
-    } else {
-        lines.append("ファイル stat 失敗 errno=\(errno): \(url.path)")
-    }
-    guard let data = try? Data(contentsOf: url),
-          let dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? NSDictionary else {
-        lines.append("MobileGestalt を読めませんでした")
-        return lines.joined(separator: "\n")
-    }
-    lines.append("CacheVersion: \(dict["CacheVersion"] as? String ?? "なし") CacheUUID: \(dict["CacheUUID"] as? String ?? "なし")")
-    let extra = dict["CacheExtra"] as? NSDictionary ?? NSDictionary()
-    let keys = extra.allKeys.compactMap { $0 as? String }.sorted()
-    lines.append("CacheExtra: \(keys.count) キー / キー一覧ハッシュ: \(String(mgComputeSHA256Hex(Data(keys.joined(separator: ",").utf8)).prefix(16)))")
-    let plainKeys = keys.filter { !mgIsObfuscatedCacheKey($0) }
-    lines.append("平文キー: \(plainKeys.isEmpty ? "なし" : plainKeys.joined(separator: ", "))")
-    if let factory = NSDictionary(contentsOf: MGURL.savedGestaltURL),
-       let fExtra = factory["CacheExtra"] as? NSDictionary {
-        let fKeys = Set(fExtra.allKeys.compactMap { $0 as? String })
-        let added = keys.filter { !fKeys.contains($0) }
-        let removed = fKeys.filter { extra[$0] == nil }.sorted()
-        let changed = keys.filter { fKeys.contains($0) && !mgPlistValuesEqual(extra[$0], fExtra[$0]) }
-        lines.append("純正との差分: 追加 \(added.count) 件 \(added.prefix(30).joined(separator: ", "))")
-        lines.append("純正との差分: 削除 \(removed.count) 件 \(removed.prefix(30).joined(separator: ", "))")
-        lines.append("純正との差分: 値変更 \(changed.count) 件 \(changed.prefix(30).joined(separator: ", "))")
-        if let liveCache = dict["CacheData"] as? Data,
-           let fCache = factory["CacheData"] as? Data, liveCache.count == fCache.count {
-            let diffOffsets = liveCache.indices.filter { liveCache[$0] != fCache[$0] }
-            lines.append("CacheData 純正との差分: \(diffOffsets.count) バイト \(diffOffsets.prefix(40).map { String(format: "0x%X", $0) }.joined(separator: ", "))")
-        }
-    } else {
-        lines.append("純正バックアップが読めないため差分なし")
-    }
-    // スロットと CacheExtra の不一致
-    if case .success(let layout) = MGCacheDataLayout.resolveFromLoadedLibrary(),
-       let cacheData = dict["CacheData"] as? Data, cacheData.count == layout.byteCount {
-        var mismatched: [String] = []
-        for (key, slotIdx) in layout.featureSlotIndices {
-            guard layout.validateSingleBooleanSlot(slotIdx, in: cacheData),
-                  let num = extra[key] as? NSNumber,
-                  CFGetTypeID(num) == CFBooleanGetTypeID() else { continue }
-            if (cacheData[slotIdx * 8] == 1) != num.boolValue { mismatched.append(key) }
-        }
-        lines.append("スロット不一致: \(mismatched.isEmpty ? "なし" : mismatched.sorted().joined(separator: ", "))")
-    }
-    let reverted = DesiredStateStore.revertedKeys(live: dict)
-    lines.append("希望状態との差分キー: \(reverted.count) 件\(reverted.isEmpty ? "" : " " + reverted.prefix(30).joined(separator: ", "))")
-    lines.append("ステータスバー archive 存在: \(FileManager.default.fileExists(atPath: StatusBarArchive.path))")
-    return lines.joined(separator: "\n")
 }
 
 func mgWriteDetailed(_ dataIn: Data, allowVerifiedFactoryRestore: Bool = false) -> (Bool, String) {

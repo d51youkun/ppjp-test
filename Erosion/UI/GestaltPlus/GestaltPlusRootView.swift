@@ -53,7 +53,7 @@ struct GestaltPlusRootView: View {
                         NavigationLink(destination: TweakProfilesView()) {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Tweakプロファイル・希望状態")
+                                    Text("Tweakプロファイル")
                                     Text("保存・切替・書き出し・読み込み（マージ適用）")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -82,7 +82,7 @@ struct GestaltPlusRootView: View {
                     } header: {
                         Text("プロファイル・バックアップ")
                     } footer: {
-                        Text("一括適用した状態は希望状態として自動保存され、ホームで戻り検出→一括再適用できます。")
+                        Text("プロファイルは保存・切替・書き出し・読み込み（マージ適用）ができます。希望状態・再適用・戻り検出は削除しました。")
                     }
                 }
                 .navigationTitle("プロファイル・バックアップ")

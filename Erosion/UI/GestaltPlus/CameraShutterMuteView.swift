@@ -13,8 +13,7 @@
 //  第1段と第2段は同時適用禁止（どちらか一方のみ）。
 //  どちらも危険項目解錠＋二重確認＋差分プレビュー＋適用前
 //  スナップショット＋読回検証＋ロールバックを経た単独適用のみ。
-//  他の未適用変更がある場合は中止する。希望状態プロファイルへ
-//  保存せず、自動再適用もしない。掃除・自動再適用・全体書き戻しは
+//  他の未適用変更がある場合は中止する。掃除・全体書き戻しは
 //  2.2.6 対策版のまま全廃を維持する。
 //
 
@@ -106,7 +105,7 @@ struct CameraShutterMuteView: View {
                         Text(payload.kind == .shutter
                              ? "この3スロット以外の差分が混ざった場合は、書き込み直前の中央ガードで中止します。CacheExtra・地域・規制モデルには触れません。"
                              : "RegionInfo・RegionInfoFromSysconfig・規制モデル（A3357）は変更しません。この1キー以外の差分が混ざった場合は、書き込み直前の中央ガードで中止します。")
-                        Text("「最終確認へ進む」のあと、もう一度確認してから、適用前スナップショット保存→原位書き込み→読回検証の順で書きます。検証に失敗した場合は自動で変更前へ戻します。希望状態プロファイルへは保存せず、自動再適用もしません。")
+                        Text("「最終確認へ進む」のあと、もう一度確認してから、適用前スナップショット保存→原位書き込み→読回検証の順で書きます。検証に失敗した場合は自動で変更前へ戻します。")
                     }
                 }
                 .navigationTitle("差分プレビュー")
@@ -206,10 +205,8 @@ struct CameraShutterMuteView: View {
     }
 
 
-    /// 未適用選択・希望状態の破棄（2.2.8）。どちらも書き込みなし。
-    /// 希望状態が残っていても単独適用は止めない（同時書き込み
-    /// しないことが条件）。古い希望状態が実機と食い違う場合は
-    /// ここで消せる。
+    /// 未適用選択の破棄（2.2.8）。書き込みなし。
+    /// 希望状態・再適用・戻り検出は全廃した（旧データは起動時に破棄）。
     private var pendingSection: some View {
         let _ = refreshTick
         let catalogLabels = PendingApply.catalogSelectionPendingLabels()
@@ -234,7 +231,7 @@ struct CameraShutterMuteView: View {
             Button(role: .destructive) {
                 Alertinator.shared.confirmDestructive(
                     title: "他の未適用選択を全部取り消しますか？",
-                    body: "機種名・Dynamic Island 位置調整などの選択と、ステージング中の変更、ステータスバーの未適用設定を破棄します。MobileGestalt 本体へは書き込みません（実機の現在値は変わりません）。希望状態は消しません。",
+                    body: "機種名・Dynamic Island 位置調整などの選択と、ステージング中の変更、ステータスバーの未適用設定を破棄します。MobileGestalt 本体へは書き込みません（実機の現在値は変わりません）。",
                     destructiveLabel: "全部取り消す"
                 ) {
                     PendingApply.discardAllPendingSelections()
@@ -244,30 +241,8 @@ struct CameraShutterMuteView: View {
             } label: {
                 Label("他の未適用選択を全部取り消す", systemImage: "trash")
             }
-            if DesiredStateStore.hasDesiredState {
-                Text("希望状態が保存されています。希望状態が残っていてもカメラ音の単独適用は止めません（同時書き込みはしません）。古い希望状態が実機と食い違う場合は消せます。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button(role: .destructive) {
-                    Alertinator.shared.confirmDestructive(
-                        title: "希望状態を全部消しますか？",
-                        body: "保存された希望状態プロファイルを削除します。MobileGestalt 本体へは書き込みません（実機の現在値は変わりません）。戻り検出・手動再適用の材料は無くなります。",
-                        destructiveLabel: "希望状態を全部消す"
-                    ) {
-                        DesiredStateStore.clear()
-                        refreshTick += 1
-                        Haptic.shared.notify(.success)
-                    }
-                } label: {
-                    Label("希望状態を全部消す", systemImage: "trash")
-                }
-            } else {
-                Text("希望状態は保存されていません。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         } header: {
-            HeaderLabel("未適用選択と希望状態", symbol: "tray")
+            HeaderLabel("未適用選択", symbol: "tray")
         }
     }
 
@@ -459,9 +434,7 @@ struct CameraShutterMuteView: View {
 
     /// 他の未適用変更（実差分）があれば理由を返す（2.2.8）。
     /// 判定は実機の現在値との実差分のみ。適用済みで現在値と
-    /// 一致する選択は未適用に数えない。希望状態の有無・食い違い
-    /// では止めない（カメラ音の単独適用と同時書き込みしない
-    /// ことが条件で、希望状態自体は書き込み材料にしない）。
+    /// 一致する選択は未適用に数えない。
     private func otherPendingReason(kind: Kind) -> String? {
         if PendingApply.statusBarHasPending() {
             return "ステータスバーの未適用変更があります"
@@ -528,7 +501,7 @@ struct CameraShutterMuteView: View {
         if let reason = otherPendingReason(kind: kind) {
             Alertinator.shared.alert(
                 title: "他の未適用変更があるため中止しました",
-                body: "\(reason)。カメラ音無効化は他の変更と同時適用しません。未適用選択を取り消す（書き込みなし）か、先に適用して、実差分の未適用が0件になってから単独で試してください。希望状態が残っているだけでは止めません。",
+                body: "\(reason)。カメラ音無効化は他の変更と同時適用しません。未適用選択を取り消す（書き込みなし）か、先に適用して、実差分の未適用が0件になってから単独で試してください。",
                 actionLabel: "他の未適用選択を全部取り消す",
                 action: {
                     PendingApply.discardAllPendingSelections()
@@ -650,7 +623,7 @@ struct CameraShutterMuteView: View {
                     refreshTick += 1
                     Alertinator.shared.alert(
                         title: "\(payload.kind.title)を書き込み、読回検証しました",
-                        body: "希望状態プロファイルへは保存していません（自動再適用なし）。反映には冷再起動（電源オフ→オン）が必要です。再起動後は消音モードで撮影してシャッター音、Siri AI、アクティベーション状態を確認してください。異常時は該当トグルを OFF にして冷再起動、それでも戻らなければ下の純正復元／キャッシュ再構築で戻してください。前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり。")
+                        body: "反映には冷再起動（電源オフ→オン）が必要です。再起動後は消音モードで撮影してシャッター音、Siri AI、アクティベーション状態を確認してください。異常時は該当トグルを OFF にして冷再起動、それでも戻らなければ下の純正復元／キャッシュ再構築で戻してください。前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり。")
                 } catch {
                     refreshTick += 1
                     Alertinator.shared.alert(

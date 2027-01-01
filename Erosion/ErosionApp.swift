@@ -23,6 +23,9 @@ struct ErosionApp: App {
     @State private var didBootstrapLogs = false
     
     init() {
+        // 2.2.8: 希望状態・再適用・戻り検出・永続化は全廃。
+        // 旧希望状態データは破棄するだけ（書き込みなし）。
+        LegacyDesiredStateCleanup.discardIfPresent()
         UserDefaults.standard.register(defaults: [
             "mgWriteAtomically": true,
             "maxInode": 15000000

@@ -347,10 +347,10 @@ struct TweakProfilesView: View {
                 status = "プロファイルを読めませんでした"
                 return
             }
-            // 永続化（2.1.1）: 全体上書きでなく、プロファイルの CacheExtra を
-            // 現在の実機状態へマージする（CacheData は実機側を維持）。
-            DesiredStateStore.save(candidate: profileDict)
-            guard let merged = DesiredStateStore.mergedCandidate(live: liveDict),
+            // 全体上書きでなく、プロファイルの CacheExtra を現在の
+            // 実機状態へマージする（CacheData は実機側を維持）。
+            // 希望状態への保存はしない（2.2.8 で全廃）。
+            guard let merged = mgMergeProfileCacheExtra(profile: profileDict, live: liveDict),
                   let mergedData = try? PropertyListSerialization.data(
                     fromPropertyList: merged, format: .binary, options: 0) else {
                 status = "マージ候補を作れませんでした"
