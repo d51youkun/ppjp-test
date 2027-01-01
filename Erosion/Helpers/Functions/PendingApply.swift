@@ -135,8 +135,9 @@ enum PendingApply {
         }
         let diffs = mgComputeDiff(from: live, to: staged)
         guard !diffs.isEmpty else { return (true, "Gestalt 変更なし") }
-        // ステージングの CacheExtra を現在の実機状態へマージする。
-        // CacheData はステージング側で変わっている場合のみ採用する。
+        // 対策版 2.2.6: 差分キーだけを現在の実機状態へ反映する。
+        // CacheData（スロット）は一切触らない。ステージング側で
+        // CacheData が変わっていたら中止する。
         guard let liveData = try? PropertyListSerialization.data(
                 fromPropertyList: live, format: .binary, options: 0),
               let candidate = (try? PropertyListSerialization.propertyList(
@@ -146,13 +147,17 @@ enum PendingApply {
               let stagedExtra = staged["CacheExtra"] as? NSDictionary else {
             return (false, "Gestalt 候補を作れませんでした")
         }
-        for key in stagedExtra.allKeys {
-            guard let k = key as? String else { continue }
-            candidateExtra[k] = stagedExtra[k]
-        }
         if let stagedCache = staged["CacheData"] as? Data,
            stagedCache != (live["CacheData"] as? Data) {
-            candidate["CacheData"] = stagedCache
+            return (false, "対策版ガード: CacheData（スロット）の変更が含まれているため中止しました。スロット系機能は事故対策で無効化されています。再読み込みしてください")
+        }
+        let liveExtra = live["CacheExtra"] as? NSDictionary ?? NSDictionary()
+        for key in stagedExtra.allKeys {
+            guard let k = key as? String else { continue }
+            if liveExtra[k] == nil
+                || !mgPlistValuesEqual(liveExtra[k], stagedExtra[k]) {
+                candidateExtra[k] = stagedExtra[k]
+            }
         }
         _ = await wq.grantAccessAsync(
             path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
