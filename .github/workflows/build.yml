@@ -37,7 +37,7 @@ jobs:
           test -f "$APP/ja.lproj/InfoPlist.strings"
           test -f "$APP/ja.lproj/Localizable.strings"
           ls "$APP"
-          strings "$APP/SilentCamera" | grep -m1 '無音カメラ'
+          grep -a -m1 '無音カメラ' "$APP/SilentCamera" >/dev/null
           shasum -a 256 "$IPA"; ls -l "$IPA"
       - name: Publish Release
         env:
