@@ -1175,9 +1175,7 @@ struct FeatureCatalogView: View {
             loadDict()
             Alertinator.shared.alert(
                 title: "書き込みと読回検証が完了しました",
-                body: cacheDataChanged
-                    ? "底层のバイナリキャッシュを変更しました。Respring だけでは不十分なため、電源オフ→オンの冷再起動をしてください。"
-                    : "反映には Respring、または冷再起動が必要です。地域や Apple Intelligence を変更した場合は冷再起動を推奨します。",
+                body: "反映には Respring が必要な場合があります。対策版では CacheData（スロット）は変更していません。",
                 actionLabel: "今すぐ Respring",
                 action: { mgr.shouldRespring = true }
             )
