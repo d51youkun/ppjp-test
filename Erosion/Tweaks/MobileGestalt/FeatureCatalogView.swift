@@ -580,7 +580,7 @@ struct FeatureCatalogView: View {
     private var cellularStrongBinding: Binding<Bool> {
         // 2.3.0: CacheExtra＋解決できるスロットの両方へ書く（ステージング）。
         let keys = cellularStrongKeys.map(\.key)
-        let extraBinding = carPlayCacheExtraBinding(keys: keys)
+        let extraBinding = cacheExtraBoolBinding(keys: keys)
         return Binding(
             get: { extraBinding.wrappedValue && spoofProductType == cellularProductType },
             set: { enabled in
@@ -664,26 +664,7 @@ struct FeatureCatalogView: View {
         }
     }
 
-    // CarPlay 関連キーは公開キー一覧で3つだけ:
-    // StarkCapability / DeviceSupportsCarPlay2 / DeviceSupportsCarIntegration。
-    // DeviceSupportsCarIntegration は non-overrideable と明記されているが、
-    // CacheExtra 直接書き込みで通るかは未検証。標準（CacheData スロット）と
-    // 強め（スロット＋CacheExtra 3キー）の2段で実機判定できるようにする。
-    // 地域・規制モデルには触れない。
-    //
-    // 2.0.2 実機結果（iPad Pro M5 / iPadOS 27.3 Beta 1）:
-    // 標準＋強め両方 ON で設定→一般に CarPlay 項目が出現したが、
-    // タップ先ページは空白だった。項目表示の判定（Stark 系）は通っており、
-    // ページ描画側（CarPlay 設定バンドル／carkitd）が別の前提
-    // （telephony 能力・端末種別・ペアリング済み車両 plist 等）で
-    // 空を返している可能性が高い。2.1.0 で強め2として前提候補キーを
-    // 追加し、診断も拡張して次の手を切り分けられるようにした。
-    private var carPlayCacheExtraKeys: [String] {
-        [MGKey.stark, MGKey.carPlay2, MGKey.carIntegration]
-    }
-
-
-    private func carPlayCacheExtraBinding(keys: [String]) -> Binding<Bool> {
+    private func cacheExtraBoolBinding(keys: [String]) -> Binding<Bool> {
         Binding(
             get: {
                 keys.allSatisfy {
@@ -704,91 +685,12 @@ struct FeatureCatalogView: View {
         )
     }
 
-    // 2.3.0: CarPlay は標準（Stark＋CarPlay2）だけ。強め・強め2は削除。
-    private var carPlayStandardBinding: Binding<Bool> {
-        let keys = [MGKey.stark, MGKey.carPlay2]
-        let extraBinding = carPlayCacheExtraBinding(keys: keys)
-        return Binding(
-            get: { extraBinding.wrappedValue },
-            set: { enabled in
-                extraBinding.wrappedValue = enabled
-                var values: [String: Bool] = [:]
-                for key in keys { values[key] = enabled }
-                if case .success((let layout, _)) = MGCacheDataCoordinator.shared.resolveValidated(for: store.mgCurrentDict) {
-                    let resolvable = values.filter { layout.featureSlotIndices[$0.key] != nil }
-                    if !resolvable.isEmpty {
-                        let snapshot = NSMutableDictionary(dictionary: store.cacheExtra)
-                        if store.stageSlotValues(resolvable) {
-                            for key in keys {
-                                if let v = snapshot[key] { store.cacheExtra[key] = v }
-                                else { store.cacheExtra.removeObject(forKey: key) }
-                            }
-                        }
-                    }
-                }
-            }
-        )
-    }
-
-    private func carPlayDiagnosticLines() -> [String] {
-        var lines: [String] = []
-        let names = [(MGKey.stark, "StarkCapability"),
-                     (MGKey.carPlay2, "DeviceSupportsCarPlay2"),
-                     (MGKey.carIntegration, "DeviceSupportsCarIntegration")]
-        for (key, name) in names {
-            let extra = (store.cacheExtra[key] as? NSNumber)?.boolValue
-            let og = (store.originalCacheExtraValue(forKey: key) as? NSNumber)?.boolValue
-            lines.append("\(name): CacheExtra=\(extra.map { $0 ? "true" : "false" } ?? "なし") 純正=\(og.map { $0 ? "true" : "false" } ?? "なし")")
-        }
-        // 端末種別系（書き換えはしない。ページ側がここで弾いているかの切り分け用）
-        let identityKeys = [(MGKey.deviceClass, "DeviceClass"),
-                            (MGKey.prodType, "ProductType"),
-                            (MGKey.supportedDeviceFamilies, "SupportedDeviceFamilies")]
-        for (key, name) in identityKeys {
-            let value = store.cacheExtra[key]
-            lines.append("\(name): \(value.map { "\($0)" } ?? "なし")")
-        }
-        // CarPlay 関連 plist／フォルダの存在確認。
-        // 認可範囲外の場合は「確認できず」になるため、無いことの証明にはならない。
-        let paths = [
-            "/var/mobile/Library/Preferences/com.apple.CarPlay.plist",
-            "/var/mobile/Library/Preferences/com.apple.CarPlayApp.plist",
-            "/var/mobile/Library/Preferences/com.apple.carplay.internal.plist",
-            "/var/mobile/Library/CarPlay",
-        ]
-        for path in paths {
-            let exists = FileManager.default.fileExists(atPath: path)
-            lines.append("ファイル \(path): \(exists ? "存在確認" : "確認できず（無い／認可範囲外）")")
-        }
-        return lines
-    }
-
     private var carPlayRow: some View {
-        // 対策版 2.2.6: 標準は CacheExtra 明示キー（Stark＋CarPlay2）のみ。
-        return VStack(alignment: .leading, spacing: 8) {
-            PlainToggle(
-                "CarPlay の強制有効化・標準（実験）",
-                subtitle: "StarkCapability と DeviceSupportsCarPlay2 を CacheExtra と解決できるスロットへ書きます。実機では標準で設定→一般に CarPlay 項目が出現しました（ページは空白／pluginDoesNotExist）。強め・強め2は削除しました",
-                isOn: carPlayStandardBinding
-            )
-            ForEach(carPlayDiagnosticLines(), id: \.self) { line in
-                Text(line)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-            Button {
-                UIPasteboard.general.string = (["Gestalt+ CarPlay 診断"] + carPlayDiagnosticLines()).joined(separator: "\n")
-                Haptic.shared.notify(.success)
-            } label: {
-                Label("CarPlay 診断をコピー", systemImage: "doc.on.doc")
-                    .font(.caption)
-            }
-            Text("ゴールは車載機に繋いで映ることです。設定ページは「Error loading Settings Experience Content. pluginDoesNotExist」になる場合があります。これは設定アプリ側の CarPlay プラグインが iPad では登録されていないためで、開けなくても車載機との接続判定（carplayd／Stark 側）は別経路です。プラグイン実体はシステムボリューム側にあり、データ側へファイルを置いて登録する経路は公開仕様に無く、署名・許可リストの壁もあるため移植はできません。")
-                .font(.caption)
-                .foregroundStyle(.orange)
-            Text("適用は自己責任、バックアップ必須です。差分プレビューで想定外のキーが含まれていたら適用しないでください。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            Label("CarPlay 強制有効化：削除しました", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red).font(.subheadline.weight(.semibold))
+            Text("実機で判明：CarPlay 標準（StarkCapability／DeviceSupportsCarPlay2）でアクティベーションロックに飛びます。標準・強め・強め2を全部削除しました。既に CarPlay キーが入っている場合は、ホームの「CarPlay キーを純正へ戻す」から戻してから再起動してください。")
+                .font(.caption).foregroundStyle(.orange)
         }
     }
 

@@ -166,6 +166,7 @@ struct GestaltPlusHomeView: View {
     @State private var desiredNote = ""
     @State private var showReapplyConfirm = false
     @State private var showSweepConfirm = false
+    @State private var showCarPlayRestoreConfirm = false
 
     private var filtered: [GestaltPlusDestination] {
         let all = GestaltPlusDestination.allCases
@@ -191,13 +192,27 @@ struct GestaltPlusHomeView: View {
                     .font(.headline)
                 Text("2.2.4／2.2.5 で、実機がアクティベーションロック画面へ飛ばされ、リカバリーモードでの強制復元が必要になる重大事故が起きました。原因最有力は、書き込み直前の「掃除」（スロット一括同期＋純正キー除去）と、開いただけで全体を書き戻す自動再適用です。")
                     .font(.caption)
-                Text("2.3.0で全機能を復活しました（スロット系・セルラー強めのスロット分等）。掃除は「自分が追加した平文キーだけをプレビュー後に除去」に直し、純正キーは消しません。自動再適用は既定OFFで、ONでも開いた時に戻りを検出して知らせるだけ（書き込みは確認後）。希望状態は差分キーだけ保存します。起動直後に勝手に適用しません。CarPlayは標準だけ残し、強め・強め2は削除しました。")
+                Text("2.3.0で全機能を復活しました（スロット系・セルラー強めのスロット分等）。掃除は「自分が追加した平文キーだけをプレビュー後に除去」に直し、純正キーは消しません。自動再適用は既定OFFで、ONでも開いた時に戻りを検出して知らせるだけ（書き込みは確認後）。希望状態は差分キーだけ保存します。起動直後に勝手に適用しません。CarPlayは標準でアクティベーションロックに飛ぶことが実機で判明したため全部削除しました。")
                     .font(.caption)
                 Text("シャッター音は「カメラ音無効化」タブで第1段3スロット／第2段地域偽装（RegionCode 1キー）を単独適用します。前回アクティベーションロックに飛ばされリカバリーモード強制復元が必要になった。バックアップ必須。再発の可能性あり。「安全」とは断定しません。適用は自己責任で、必ず事前にバックアップを取ってください。")
                     .font(.caption)
                     .foregroundStyle(.orange)
             } header: {
                 Text("事故対策")
+            }
+
+            Section {
+                Label("CarPlay 標準がアクティベーションロックの犯人です", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red).font(.headline)
+                Text("実機で判明：CarPlay 標準（StarkCapability／DeviceSupportsCarPlay2）でアクティベーションロックに飛びます。2.3.0ではCarPlay機能を全部削除しました。既にキーが入っている端末は、下のボタンで純正へ戻してから再起動してください。")
+                    .font(.caption).foregroundStyle(.orange)
+                Button(role: .destructive) {
+                    showCarPlayRestoreConfirm = true
+                } label: {
+                    Label("CarPlay キーを純正へ戻す", systemImage: "car")
+                }
+            } header: {
+                Text("CarPlay 警告")
             }
 
             Section {
@@ -361,6 +376,12 @@ struct GestaltPlusHomeView: View {
         } message: {
             Text(revertedLines.prefix(20).joined(separator: "\n"))
         }
+        .alert("CarPlay キーを純正へ戻しますか？", isPresented: $showCarPlayRestoreConfirm) {
+            Button("キャンセル", role: .cancel) {}
+            Button("純正へ戻す", role: .destructive) { performCarPlayRestore() }
+        } message: {
+            Text("StarkCapability／DeviceSupportsCarPlay2／DeviceSupportsCarIntegration と強め2の前提キーを、CacheExtra・スロットとも純正値へ戻します。他のキーは触りません。")
+        }
         .alert("平文キーだけ掃除しますか？", isPresented: $showSweepConfirm) {
             Button("キャンセル", role: .cancel) {}
             Button("掃除する", role: .destructive) { performSweep() }
@@ -423,6 +444,55 @@ struct GestaltPlusHomeView: View {
             let res = mgWriteDetailed(data)
             await MainActor.run {
                 desiredNote = res.0 ? "平文キーだけ掃除しました" : "掃除失敗: \(res.1)"
+                refreshDesired()
+            }
+        }
+    }
+
+    private func performCarPlayRestore() {
+        guard let live = PendingApply.liveDict(),
+              let data0 = try? PropertyListSerialization.data(
+                fromPropertyList: live, format: .binary, options: 0),
+              let candidate = (try? PropertyListSerialization.propertyList(
+                from: data0, options: [.mutableContainersAndLeaves],
+                format: nil)) as? NSMutableDictionary,
+              let candExtra = candidate["CacheExtra"] as? NSMutableDictionary else {
+            desiredNote = "CarPlay復元候補を作れませんでした"; return
+        }
+        let keys = [MGKey.stark, MGKey.carPlay2, MGKey.carIntegration,
+                    MGKey.telephony, MGKey.cellularTelephony,
+                    MGKey.systemTelephonyAnyKind, MGKey.telephonyOverUSB,
+                    MGKey.doNotDisturbWhileDriving, MGKey.assistantCapability,
+                    MGKey.awdlCapability, MGKey.airplayMirroring,
+                    MGKey.cellularDataCapability, MGKey.tetheringCapability]
+        let factoryExtra = (NSDictionary(contentsOf: MGURL.savedGestaltURL)?["CacheExtra"] as? NSDictionary) ?? NSDictionary()
+        for key in keys {
+            if let v = factoryExtra[key] { candExtra[key] = v }
+            else { candExtra.removeObject(forKey: key) }
+        }
+        if case .success((let layout, var cache)) = MGCacheDataCoordinator.shared.resolveValidated(for: live) {
+            let savedOrig = NSDictionary(contentsOf: MGURL.savedGestaltURL)
+            for key in keys {
+                if let idx = layout.featureSlotIndices[key],
+                   layout.validateSingleBooleanSlot(idx, in: cache) {
+                    let orig = MGCacheDataCoordinator.shared.originalSlotValue(
+                        forKey: key, layout: layout, savedOriginalDict: savedOrig) ?? false
+                    cache[idx * 8] = orig ? 1 : 0
+                }
+            }
+            candidate["CacheData"] = cache
+        }
+        guard let data = try? PropertyListSerialization.data(
+            fromPropertyList: candidate, format: .binary, options: 0) else {
+            desiredNote = "CarPlay復元候補を直列化できませんでした"; return
+        }
+        Task {
+            _ = await wq.grantAccessAsync(
+                path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
+            let res = mgWriteDetailed(data)
+            await MainActor.run {
+                desiredNote = res.0 ? "CarPlay キーを純正へ戻しました。再起動してください"
+                    : "CarPlay復元失敗: \(res.1)"
                 refreshDesired()
             }
         }
