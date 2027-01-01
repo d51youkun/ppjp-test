@@ -157,13 +157,11 @@ struct GestaltPlusHomeView: View {
     @State private var showSettings = false
     @EnvironmentObject var mgr: ErosionManager
     // 永続化（2.1.1）: 希望状態との食い違い検出と再適用。
-    @AppStorage("desiredAutoReapply") private var desiredAutoReapply = true
     @State private var revertedCount = 0
     @State private var revertedNote = ""
     @State private var pendingReapplyDiff: [String]? = nil
     @State private var persistenceChecked = false
     @State private var persistenceStatus = "未確認（起動時に希望状態と実機状態を比較します）"
-    @AppStorage("desiredAutoReapplyMigrated224") private var desiredAutoReapplyMigrated224 = false
     // 一括適用（2.2.0）
     @State private var pendingCount = 0
     @State private var pendingBatchDiff: [String]? = nil
@@ -187,6 +185,21 @@ struct GestaltPlusHomeView: View {
 
     var body: some View {
         List {
+            Section {
+                Label("対策版 2.2.6（事故対策）", systemImage: "exclamationmark.shield.fill")
+                    .foregroundStyle(.red)
+                    .font(.headline)
+                Text("2.2.4／2.2.5 で、実機がアクティベーションロック画面へ飛ばされ、リカバリーモードでの強制復元が必要になる重大事故が起きました。原因最有力は、書き込み直前の「掃除」（スロット一括同期＋純正キー除去）と、開いただけで希望状態全体を書き戻す自動再適用です。")
+                    .font(.caption)
+                Text("対策版で無効化したもの：①掃除（スロット一括同期・純正キー除去）全廃 ②自動再適用全廃（起動時は読み取り専用、開いただけでは何も書き込みません）③希望状態の全体書き戻し（CacheData 全体置換）全廃 ④CacheData スロットへの書き込み全廃（シャッター音・CarPlay 強め2・セルラー強めのスロット分などは利用不可）⑤想定外の差分（スロット変更・純正キー削除・危険キー追加等）があれば書き込み中止。")
+                    .font(.caption)
+                Text("残したのは、ステータスバー編集と、差分プレビュー＋確認＋読回検証＋ロールバック付きの CacheExtra 明示キー書き込みだけです。ただし「安全」とは断定しません。適用は自己責任で、必ず事前にバックアップを取ってください。")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } header: {
+                Text("事故対策")
+            }
+
             Section {
                 dashboard
             } header: {
@@ -224,7 +237,7 @@ struct GestaltPlusHomeView: View {
 
             Section {
                 if !DesiredStateStore.hasDesiredState {
-                    Text("希望状態はまだ保存されていません。一度 Gestalt+ で適用すれば希望状態が保存され、次から再起動で戻っても開いたときに自動で再適用されます。")
+                    Text("希望状態はまだ保存されていません。一度 Gestalt+ で適用すれば希望状態（CacheExtra のみ）が保存され、戻った項目をここで検出できます。再適用は手動・差分確認つきのみです（自動再適用は事故対策で全廃しました）。")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 } else if revertedCount > 0 {
@@ -252,23 +265,25 @@ struct GestaltPlusHomeView: View {
                     .foregroundStyle(.secondary)
                 if DesiredStateStore.hasDesiredState {
                     Button {
-                        performReapply()
+                        prepareReapply()
                     } label: {
-                        Label("今すぐ全部再適用（読回検証つき）", systemImage: "arrow.triangle.2.circlepath")
+                        Label("手動で再適用（差分確認つき）", systemImage: "arrow.triangle.2.circlepath")
                     }
                     .buttonStyle(.bordered)
                 }
-                Toggle("起動時に戻りを検出したら確認なしで再適用", isOn: $desiredAutoReapply)
+                Text("自動再適用は事故対策で全廃しました。起動時は読み取り専用で、開いただけでは何も書き込みません。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Button {
                     Task {
                         _ = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
                         await MainActor.run {
                             UIPasteboard.general.string = mgPersistenceDiagnosticText()
-                            revertedNote = "永続化診断をコピーしました。適用直後と純正再起動後の2回分を送ると原因が特定できます"
+                            revertedNote = "永続化診断をコピーしました（読み取り専用です）"
                         }
                     }
                 } label: {
-                    Label("永続化診断をコピー（再起動前後で比較用）", systemImage: "doc.on.doc")
+                    Label("永続化診断をコピー（読み取り専用）", systemImage: "doc.on.doc")
                 }
                 if DesiredStateStore.hasDesiredState {
                     ShareLink(item: DesiredStateStore.fileURL) {
@@ -281,7 +296,7 @@ struct GestaltPlusHomeView: View {
             } header: {
                 Text("永続化（希望状態）")
             } footer: {
-                Text("再起動で残る／消える項目（正直な一覧）：【残る見込み】原位書き込み（inode・所有権維持）で書いた CacheExtra／CacheData スロット（Erosion-CN 上流は再起動後も残ると明記）。【消える原因候補】非キャッシュキー（RegionInfo 等）やスロット専用キーを CacheExtra に混ぜると起動時のキャッシュ校验で全体が再構築され全部消えます。2.2.3 から書き込み直前に必ず掃除し、2.2.4 で平文キー除去・スロット同期・スロット専用キーの CacheExtra 除去まで一般化しました（それでも 27.3 Beta 1 実機では消える報告があり、再起動で残るかは未確定です）。【開けば直る】それでも戻った項目は、起動時自動再適用（既定 ON）が希望状態との差分を検出して CacheExtra＋CacheData スロット＋ステータスバー上書きを確認なしで一括再適用します。反映には Respring、スロット・地域・機種まわりは冷再起動が要ります。【限界】常駐デーモンは脱獄なしでは不可能で、再起動直後に自動で開く仕組みも iOS にありません（ショートカットのオートメーションに再起動トリガーは無い）。再起動後は Gestalt+ を1回開いてください。ショートカットで「URLを開く: gestaltplus://reapply」を作るとホーム画面から1タップで開けます。編集は Gestalt+ 一本化が安全です。")
+                Text("対策版 2.2.6 の永続化：起動時は希望状態（CacheExtra のみ）と実機状態を比較して表示するだけの読み取り専用です。自動再適用・全体書き戻し・スロット書き込みは事故対策で全廃しました。再適用は手動ボタンから差分プレビュー→確認→差分キーだけ書き込み→読回検証の順でのみ行います。再起動で編集が残るかどうかは未確定で、残すための掃除や自動書き戻しはもう行いません。編集は Gestalt+ 一本化が前提です。適用は自己責任、バックアップ必須です。")
             }
 
             Section {
@@ -335,12 +350,8 @@ struct GestaltPlusHomeView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onAppear {
             pendingCount = PendingApply.pendingCount()
-            // 2.2.4: 2.2.0 時代の明示 OFF が残っていても自動再適用を
-            // 一度だけ既定 ON へ移行する（トグルでいつでも OFF 可）。
-            if !desiredAutoReapplyMigrated224 {
-                desiredAutoReapply = true
-                desiredAutoReapplyMigrated224 = true
-            }
+            // 対策版 2.2.6: 起動時は読み取り専用。開いただけでは
+            // 何も書き込まない（自動再適用・既定ON移行は全廃）。
             checkPersistence()
         }
         .onReceive(NotificationCenter.default.publisher(
@@ -414,12 +425,12 @@ struct GestaltPlusHomeView: View {
             let grant = await wq.grantAccessAsync(path: MGURL.fsGestaltURL.deletingLastPathComponent().path)
             await MainActor.run {
                 guard DesiredStateStore.hasDesiredState else {
-                    persistenceStatus = "希望状態が未保存です。一度適用すれば次から自動で戻ります"
+                    persistenceStatus = "希望状態が未保存です。一度適用すれば戻り検出ができるようになります（自動では戻しません）"
                     revertedCount = 0
                     return
                 }
                 guard let live = liveDict() else {
-                    persistenceStatus = "MobileGestalt を読めませんでした（認可: \(grant.1)）。署名・App Group を確認して「今すぐ全部再適用」を試してください"
+                    persistenceStatus = "MobileGestalt を読めませんでした（認可: \(grant.1)）。署名・App Group を確認してください"
                     revertedNote = persistenceStatus
                     return
                 }
@@ -428,10 +439,6 @@ struct GestaltPlusHomeView: View {
                 var notes: [String] = []
                 if !keys.isEmpty {
                     notes.append("Gestalt キー \(keys.count) 件が希望状態と食い違っています")
-                }
-                if DesiredStateStore.cacheDataReverted(live: live) {
-                    count += 1
-                    notes.append("CacheData スロットが希望状態と食い違っています（再起動で戻った可能性）")
                 }
                 if DesiredStateStore.statusBarReverted() {
                     count += 1
@@ -442,11 +449,9 @@ struct GestaltPlusHomeView: View {
                 if count == 0 {
                     persistenceStatus = "希望状態と一致しています（戻りなし）"
                     persistenceChecked = true
-                } else if desiredAutoReapply {
-                    persistenceStatus = "戻っている項目が \(count) 件あります。自動再適用を実行します…"
-                    performReapply()
                 } else {
-                    persistenceStatus = "戻っている項目が \(count) 件あります（自動再適用 OFF のため未実行）"
+                    // 対策版 2.2.6: 自動では書き込まない。手動・差分確認のみ。
+                    persistenceStatus = "戻っている項目が \(count) 件あります。再適用する場合は手動ボタンから差分を確認してください（自動再適用は全廃済み）"
                 }
             }
         }
@@ -454,7 +459,7 @@ struct GestaltPlusHomeView: View {
 
     private func prepareReapply() {
         guard let live = liveDict(),
-              let candidate = DesiredStateStore.mergedCandidate(live: live, includeCacheData: true) else {
+              let candidate = DesiredStateStore.mergedCandidate(live: live) else {
             revertedNote = "希望状態または現在の MobileGestalt を読めませんでした"
             return
         }
@@ -467,7 +472,7 @@ struct GestaltPlusHomeView: View {
         pendingReapplyDiff = ["変更 \(diffs.count) 件:"]
             + lines
             + (diffs.count > 20 ? ["…ほか \(diffs.count - 20) 件"] : [])
-            + ["CacheData スロットも希望状態へ戻します（許可オフセット外の差分は書き込み検証で弾かれます）。ステータスバー上書きも再適用します。"]
+            + ["差分キーだけを書き込みます。CacheData（スロット）は触りません。ステータスバー上書きも再適用します。適用は自己責任、バックアップ必須です。"]
     }
 
     private func performReapply() {
@@ -479,7 +484,7 @@ struct GestaltPlusHomeView: View {
                     return
                 }
                 guard let live = liveDict(),
-                      let candidate = DesiredStateStore.mergedCandidate(live: live, includeCacheData: true),
+                      let candidate = DesiredStateStore.mergedCandidate(live: live),
                       let data = try? PropertyListSerialization.data(
                         fromPropertyList: candidate, format: .binary, options: 0) else {
                     persistenceStatus = "再適用候補を作れませんでした（認可: \(grant.1)）"
@@ -499,8 +504,8 @@ struct GestaltPlusHomeView: View {
                     let sb = await PendingApply.applyStatusBar()
                     await MainActor.run {
                         persistenceStatus = remaining == 0
-                            ? "再適用成功・読回検証OK（希望状態と一致）。反映には Respring、セルラー／機種／スロットは冷再起動（電源オフ→オン）が必要です（\(sb.1)）"
-                            : "再適用は書けましたが読回で残差分 \(remaining) 件（掃除対象キーの可能性）。反映には Respring／冷再起動が必要です（\(sb.1)）"
+                            ? "再適用成功・読回検証OK（希望状態と一致）。反映には Respring が必要な場合があります（\(sb.1)）"
+                            : "再適用は書けましたが読回で残差分 \(remaining) 件あります。反映には Respring が必要な場合があります（\(sb.1)）"
                         revertedNote = persistenceStatus
                         revertedCount = max(remaining, 0)
                     }
