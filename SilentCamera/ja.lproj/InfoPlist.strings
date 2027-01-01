@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "無音カメラ";
+"NSCameraUsageDescription" = "無音で写真を撮るためにカメラを使います。動画フレームを切り取って保存するのでシャッター音は鳴りません。";
+"NSPhotoLibraryAddUsageDescription" = "撮った写真を写真アプリに保存するために使います。";
